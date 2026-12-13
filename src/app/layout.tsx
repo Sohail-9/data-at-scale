@@ -59,30 +59,10 @@ export default function RootLayout({
         <PlatformNavbar />
         <main className="min-h-[calc(100vh-3.5rem)]">{children}</main>
         <footer className="mt-10 pb-6 px-4 sm:px-6 lg:px-8">
-          <div className="clay-panel w-full px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#595075]">
+          <div className="clay-panel w-full px-6 py-4 flex items-center justify-center sm:justify-start text-xs text-[#595075]">
             <div>
               <span className="font-bold text-[#241e38]">DataScale</span> — Visual Data
               Engineering (6 Modules · 26 Interactive Lessons)
-            </div>
-            <div className="text-center sm:text-right">
-              Inspired by{" "}
-              <a
-                href="https://designed-to-scale.vercel.app/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-[#5b21b6] hover:underline"
-              >
-                Designed to Scale
-              </a>{" "}
-              by{" "}
-              <a
-                href="https://x.com/DilumSanjaya"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-[#5b21b6] hover:underline"
-              >
-                Dilum Sanjaya (@DilumSanjaya)
-              </a>
             </div>
           </div>
         </footer>
