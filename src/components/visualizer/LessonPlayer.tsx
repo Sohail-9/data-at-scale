@@ -304,6 +304,74 @@ export default function LessonPlayer({
                   })}
                 </div>
               </div>
+
+              {/* ALWAYS-VISIBLE LESSON DEEP DIVE BELOW TIMELINE */}
+              {lesson.deepDive && (
+                <div className="clay-card p-5 space-y-5">
+                  <div>
+                    <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#5b21b6] mb-1.5">
+                      DEEP DIVE &amp; PRODUCTION NOTES
+                    </div>
+                    <p className="text-sm leading-relaxed text-[#3b3355]">
+                      {lesson.deepDive.overview}
+                    </p>
+                  </div>
+
+                  {lesson.deepDive.productionCode && (
+                    <div>
+                      <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#241e38] mb-2">
+                        <Code2 className="w-3.5 h-3.5 text-[#5b21b6]" />
+                        {lesson.deepDive.productionCode.title}
+                      </div>
+                      <pre className="overflow-x-auto rounded-2xl bg-[#1e1b2e] p-4 text-xs leading-relaxed font-mono text-[#e2e8f0]">
+                        <code>{lesson.deepDive.productionCode.code}</code>
+                      </pre>
+                    </div>
+                  )}
+
+                  {lesson.deepDive.tradeoffs && lesson.deepDive.tradeoffs.length > 0 && (
+                    <div>
+                      <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#241e38] mb-2.5">
+                        ARCHITECTURE TRADEOFFS
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {lesson.deepDive.tradeoffs.map((t) => (
+                          <div
+                            key={t.option}
+                            className="rounded-2xl border border-[#e5e0f5] bg-white/80 p-3.5"
+                          >
+                            <div className="text-xs font-bold text-[#241e38] mb-1.5">
+                              {t.option}
+                            </div>
+                            <p className="text-xs text-[#065f46] leading-snug mb-1">
+                              <span className="font-semibold">Pros:</span> {t.pros}
+                            </p>
+                            <p className="text-xs text-[#9f1239] leading-snug">
+                              <span className="font-semibold">Cons:</span> {t.cons}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {lesson.deepDive.pitfalls && lesson.deepDive.pitfalls.length > 0 && (
+                    <div className="rounded-2xl border border-[#fecdd3] bg-[#fff1f2]/70 p-4">
+                      <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#9f1239] mb-2">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        COMMON PRODUCTION PITFALLS
+                      </div>
+                      <ul className="space-y-1.5">
+                        {lesson.deepDive.pitfalls.map((p) => (
+                          <li key={p} className="text-xs text-[#881337] leading-relaxed">
+                            • {p}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* RIGHT GUIDE RAIL */}

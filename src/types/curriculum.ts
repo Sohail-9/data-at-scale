@@ -76,6 +76,17 @@ export interface LessonStep {
   metrics: StepMetric[];
 }
 
+export interface LessonDeepDive {
+  overview: string;
+  productionCode?: {
+    title: string;
+    language?: string;
+    code: string;
+  };
+  tradeoffs?: { option: string; pros: string; cons: string }[];
+  pitfalls?: string[];
+}
+
 export interface Lesson {
   slug: string;
   moduleId: string;
@@ -85,6 +96,7 @@ export interface Lesson {
   difficulty: Difficulty;
   scenario: string;
   youWillLearn: string[];
+  deepDive?: LessonDeepDive;
   steps: LessonStep[];
 }
 
