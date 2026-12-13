@@ -1,0 +1,507 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-heading: var(--font-space-grotesk), sans-serif;
+  --font-serif: var(--font-instrument-serif), Georgia, "Times New Roman", serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, "Fira Code", monospace;
+
+  --color-bg-base: var(--bg-base);
+  --color-bg-surface: var(--bg-surface);
+  --color-text-main: var(--text-main);
+  --color-text-muted: var(--text-muted);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-focus: var(--border-focus);
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-secondary: var(--brand-secondary);
+}
+
+:root {
+  --bg-base: #f6f5ff;
+  --bg-surface: #ffffff;
+  --text-main: #0d0b18;
+  --text-muted: rgba(13, 11, 24, 0.5);
+  --border-subtle: rgba(13, 11, 24, 0.07);
+  --border-focus: rgba(124, 58, 237, 0.45);
+  --brand-primary: #7c3aed;
+  --brand-secondary: #059669;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background-color: #f2effa;
+  color: var(--text-main);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Film grain */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.028;
+  z-index: 9999;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  background-size: 256px 256px;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(124,58,237,0.18); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(124,58,237,0.32); }
+
+::selection {
+  background: rgba(124, 58, 237, 0.18);
+  color: #0d0b18;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   AURORA — page atmosphere layer (deepest plane)
+   Slow-drifting colored gradients, never competing with content
+   ══════════════════════════════════════════════════════════════ */
+
+@keyframes aurora-drift-a {
+  0%   { transform: translate(0px,    0px)   scale(1.00) rotate(0deg);   }
+  20%  { transform: translate(90px,  -70px)  scale(1.08) rotate(18deg);  }
+  45%  { transform: translate(-50px,  90px)  scale(0.93) rotate(-12deg); }
+  65%  { transform: translate(70px,   50px)  scale(1.06) rotate(25deg);  }
+  80%  { transform: translate(-90px, -50px)  scale(0.97) rotate(-6deg);  }
+  100% { transform: translate(0px,    0px)   scale(1.00) rotate(0deg);   }
+}
+@keyframes aurora-drift-b {
+  0%   { transform: translate(0px,    0px)   scale(1.00) rotate(0deg);   }
+  25%  { transform: translate(-80px,  60px)  scale(1.05) rotate(-20deg); }
+  50%  { transform: translate(60px,  -80px)  scale(0.95) rotate(14deg);  }
+  75%  { transform: translate(-40px,  40px)  scale(1.04) rotate(-8deg);  }
+  100% { transform: translate(0px,    0px)   scale(1.00) rotate(0deg);   }
+}
+
+.aurora-a { animation: aurora-drift-a 42s ease-in-out infinite; }
+.aurora-b { animation: aurora-drift-b 55s ease-in-out infinite; }
+.aurora-c { animation: aurora-drift-a 37s ease-in-out infinite reverse; animation-delay: -12s; }
+.aurora-d { animation: aurora-drift-b 48s ease-in-out infinite; animation-delay: -20s; }
+.aurora-e { animation: aurora-drift-a 62s ease-in-out infinite; animation-delay: -30s; }
+
+/* ══════════════════════════════════════════════════════════════
+   BENTO CARD SYSTEM
+   Each card is a frosted gradient slab — opaque, richly layered
+   ══════════════════════════════════════════════════════════════ */
+
+/* Dark hero card — deep violet-to-emerald, white text */
+.bento-dark {
+  background: linear-gradient(140deg, #0e0120 0%, #2e0d6e 35%, #0c3628 68%, #001810 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 32px 80px rgba(0, 0, 0, 0.36),
+    0 12px 28px rgba(0, 0, 0, 0.20),
+    inset 0 2px 0 rgba(255, 255, 255, 0.12),
+    inset 2px 0 0 rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+}
+
+.bento-violet {
+  background: linear-gradient(145deg, #faf8ff 0%, #ede9fe 40%, #c4b5fd 75%, #a78bfa 100%);
+  border: 1px solid rgba(167, 139, 250, 0.38);
+  box-shadow:
+    0 20px 56px rgba(124, 58, 237, 0.18),
+    0 6px 16px rgba(0, 0, 0, 0.06),
+    inset 0 2px 0 rgba(255, 255, 255, 0.92),
+    inset 2px 0 0 rgba(255, 255, 255, 0.50);
+}
+.bento-emerald {
+  background: linear-gradient(145deg, #f0fdf9 0%, #d1fae5 40%, #6ee7b7 75%, #34d399 100%);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  box-shadow:
+    0 20px 56px rgba(5, 150, 105, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.06),
+    inset 0 2px 0 rgba(255, 255, 255, 0.92),
+    inset 2px 0 0 rgba(255, 255, 255, 0.50);
+}
+.bento-amber {
+  background: linear-gradient(145deg, #fffdf0 0%, #fef3c7 40%, #fcd34d 75%, #fbbf24 100%);
+  border: 1px solid rgba(251, 191, 36, 0.36);
+  box-shadow:
+    0 20px 56px rgba(217, 119, 6, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.06),
+    inset 0 2px 0 rgba(255, 255, 255, 0.92),
+    inset 2px 0 0 rgba(255, 255, 255, 0.50);
+}
+.bento-sky {
+  background: linear-gradient(145deg, #f0fbff 0%, #e0f2fe 40%, #7dd3fc 75%, #38bdf8 100%);
+  border: 1px solid rgba(125, 211, 252, 0.38);
+  box-shadow:
+    0 20px 56px rgba(14, 165, 233, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.06),
+    inset 0 2px 0 rgba(255, 255, 255, 0.92),
+    inset 2px 0 0 rgba(255, 255, 255, 0.50);
+}
+.bento-indigo {
+  background: linear-gradient(145deg, #f4f5ff 0%, #e0e7ff 40%, #a5b4fc 75%, #818cf8 100%);
+  border: 1px solid rgba(165, 180, 252, 0.38);
+  box-shadow:
+    0 20px 56px rgba(99, 102, 241, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.06),
+    inset 0 2px 0 rgba(255, 255, 255, 0.92),
+    inset 2px 0 0 rgba(255, 255, 255, 0.50);
+}
+.bento-rose {
+  background: linear-gradient(145deg, #fff5f6 0%, #ffe4e6 40%, #fda4af 75%, #fb7185 100%);
+  border: 1px solid rgba(253, 164, 175, 0.38);
+  box-shadow:
+    0 20px 56px rgba(244, 63, 94, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.06),
+    inset 0 2px 0 rgba(255, 255, 255, 0.92),
+    inset 2px 0 0 rgba(255, 255, 255, 0.50);
+}
+
+/* Noise overlay for textured cards */
+.card-noise {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  background-size: 200px 200px;
+  mix-blend-mode: overlay;
+  opacity: 0.07;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   CLAYMORPHISM — vivid tactile icons, buttons, badges
+   The "action plane" — most visually dominant
+   ══════════════════════════════════════════════════════════════ */
+
+.clay-violet {
+  background: linear-gradient(145deg, #ddd6fe 0%, #a78bfa 28%, #8b5cf6 58%, #7c3aed 100%);
+  box-shadow:
+    0 22px 60px rgba(124, 58, 237, 0.56),
+    0 8px 22px rgba(124, 58, 237, 0.32),
+    0 2px 6px rgba(124, 58, 237, 0.18),
+    inset 0 4px 12px rgba(255, 255, 255, 0.55),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.24);
+  color: #ffffff;
+}
+.clay-emerald {
+  background: linear-gradient(145deg, #a7f3d0 0%, #6ee7b7 28%, #34d399 58%, #059669 100%);
+  box-shadow:
+    0 22px 60px rgba(5, 150, 105, 0.50),
+    0 8px 22px rgba(5, 150, 105, 0.28),
+    0 2px 6px rgba(5, 150, 105, 0.16),
+    inset 0 4px 12px rgba(255, 255, 255, 0.55),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.20);
+  color: #ffffff;
+}
+.clay-sky {
+  background: linear-gradient(145deg, #bae6fd 0%, #7dd3fc 28%, #38bdf8 58%, #0284c7 100%);
+  box-shadow:
+    0 22px 60px rgba(14, 165, 233, 0.50),
+    0 8px 22px rgba(14, 165, 233, 0.28),
+    0 2px 6px rgba(14, 165, 233, 0.16),
+    inset 0 4px 12px rgba(255, 255, 255, 0.55),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.20);
+  color: #ffffff;
+}
+.clay-amber {
+  background: linear-gradient(145deg, #fde68a 0%, #fcd34d 28%, #fbbf24 58%, #d97706 100%);
+  box-shadow:
+    0 22px 60px rgba(217, 119, 6, 0.50),
+    0 8px 22px rgba(217, 119, 6, 0.28),
+    0 2px 6px rgba(217, 119, 6, 0.16),
+    inset 0 4px 12px rgba(255, 255, 255, 0.58),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.20);
+  color: #ffffff;
+}
+.clay-rose {
+  background: linear-gradient(145deg, #fecdd3 0%, #fda4af 28%, #fb7185 58%, #e11d48 100%);
+  box-shadow:
+    0 22px 60px rgba(225, 29, 72, 0.48),
+    0 8px 22px rgba(225, 29, 72, 0.26),
+    0 2px 6px rgba(225, 29, 72, 0.14),
+    inset 0 4px 12px rgba(255, 255, 255, 0.52),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.22);
+  color: #ffffff;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   GLASSMORPHISM — overlay plane
+   Nav, cards, badges, form containers
+   ══════════════════════════════════════════════════════════════ */
+
+/* Standard pill — nav badges, provider pills */
+.glass-pill {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(24px) saturate(200%);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.07),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.03);
+}
+
+/* Color-tinted pill variants */
+.glass-pill-violet {
+  background: rgba(245, 243, 255, 0.78);
+  backdrop-filter: blur(24px) saturate(200%);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
+  border: 1px solid rgba(167, 139, 250, 0.40);
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.10),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1);
+}
+.glass-pill-emerald {
+  background: rgba(236, 253, 245, 0.78);
+  backdrop-filter: blur(24px) saturate(200%);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  box-shadow:
+    0 4px 16px rgba(5, 150, 105, 0.10),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1);
+}
+.glass-pill-sky {
+  background: rgba(240, 249, 255, 0.78);
+  backdrop-filter: blur(24px) saturate(200%);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
+  border: 1px solid rgba(125, 211, 252, 0.40);
+  box-shadow:
+    0 4px 16px rgba(14, 165, 233, 0.10),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1);
+}
+
+/* Frosted glass card — major section containers */
+.glass-card {
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(40px) saturate(220%);
+  -webkit-backdrop-filter: blur(40px) saturate(220%);
+  border: 1px solid rgba(255, 255, 255, 0.90);
+  box-shadow:
+    0 32px 80px rgba(0, 0, 0, 0.08),
+    0 10px 28px rgba(0, 0, 0, 0.05),
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.03);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   NEUMORPHISM — infrastructure plane
+   Inner surfaces, containers, tracks — the quiet chassis
+   ══════════════════════════════════════════════════════════════ */
+
+/* Standard neumorphic surface — use inside bento cards */
+.neo-surface {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    4px 4px 14px rgba(0, 0, 0, 0.07),
+    -2px -2px 10px rgba(255, 255, 255, 0.90),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Deeper neumorphic surface — inset/pressed feel */
+.neo-inset {
+  background: rgba(248, 246, 255, 0.70);
+  border: 1px solid rgba(255, 255, 255, 0.60);
+  box-shadow:
+    inset 3px 3px 10px rgba(0, 0, 0, 0.06),
+    inset -2px -2px 8px rgba(255, 255, 255, 0.85),
+    0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* ─── Dot grid ─────────────────────────────────────────────── */
+.dotted-grid {
+  background-image: radial-gradient(rgba(13, 11, 24, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* ─── Gradient text ──────────────────────────────────────────*/
+.text-gradient {
+  background: linear-gradient(135deg, #7c3aed 0%, #059669 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ─── Animations ─────────────────────────────────────────────*/
+@keyframes infinite-scroll {
+  to { transform: translate(calc(-50% - 0.5rem)); }
+}
+.animate-infinite-scroll {
+  animation: infinite-scroll var(--animation-duration, 40s)
+    var(--animation-direction, forwards) linear infinite;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50%       { transform: translateY(-10px); }
+}
+.animate-float { animation: float 7s ease-in-out infinite; }
+
+@keyframes pulse-ring {
+  0%   { transform: scale(0.8); opacity: 0.8; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+.animate-pulse-ring {
+  animation: pulse-ring 2s cubic-bezier(0.455, 0.03, 0.515, 0.955) infinite;
+}
+
+@keyframes blob-drift {
+  0%   { transform: translate(0px, 0px) scale(1); }
+  25%  { transform: translate(60px, -80px) scale(1.06); }
+  50%  { transform: translate(-50px, 50px) scale(0.94); }
+  75%  { transform: translate(40px, -30px) scale(1.04); }
+  100% { transform: translate(0px, 0px) scale(1); }
+}
+.animate-blob { animation: blob-drift 28s ease-in-out infinite; }
+.blob-delay-1 { animation-delay: -4s; }
+.blob-delay-2 { animation-delay: -10s; }
+.blob-delay-3 { animation-delay: -18s; }
+.blob-delay-4 { animation-delay: -24s; }
+
+@keyframes dashFlow {
+  to { stroke-dashoffset: -12; }
+}
+.animate-dash-flow      { animation: dashFlow 1s linear infinite; }
+.animate-dash-flow-slow { animation: dashFlow 1.8s linear infinite; }
+
+@keyframes shimmer-btn {
+  0%   { transform: translateX(-150%); }
+  100% { transform: translateX(150%); }
+}
+
+/* Animated flowing gradient — for headline accent text */
+@keyframes gradient-flow {
+  0%   { background-position: 0% center; }
+  50%  { background-position: 100% center; }
+  100% { background-position: 0% center; }
+}
+.animate-gradient-text {
+  background-size: 250% auto;
+  animation: gradient-flow 5s ease-in-out infinite;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Glass-card noise texture */
+.glass-card {
+  background-image: url('/noise.svg');
+  background-blend-mode: soft-light;
+  background-size: 220px;
+}
+
+/* ─── Claymorphism Design System ─────────────────────────────*/
+.clay-card {
+  background: linear-gradient(145deg, #ffffff, #f6f3fd);
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  border-radius: 24px;
+  box-shadow:
+    0 14px 30px -10px rgba(76, 56, 130, 0.14),
+    0 4px 10px -2px rgba(76, 56, 130, 0.06),
+    inset 0 4px 10px rgba(255, 255, 255, 0.95),
+    inset 0 -6px 14px rgba(139, 92, 246, 0.08);
+}
+
+.clay-panel {
+  background: linear-gradient(145deg, #eee9fa, #e5dff5);
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  border-radius: 24px;
+  box-shadow:
+    0 12px 26px -10px rgba(76, 56, 130, 0.12),
+    inset 0 3px 8px rgba(255, 255, 255, 0.85),
+    inset 0 -5px 12px rgba(124, 58, 237, 0.08);
+}
+
+.clay-btn {
+  background: linear-gradient(145deg, #ffffff, #f0ecf9);
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  border-radius: 16px;
+  box-shadow:
+    0 6px 14px -4px rgba(76, 56, 130, 0.15),
+    inset 0 3px 6px rgba(255, 255, 255, 0.95),
+    inset 0 -4px 8px rgba(124, 58, 237, 0.09);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.clay-btn:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 10px 18px -5px rgba(76, 56, 130, 0.18),
+    inset 0 3px 6px rgba(255, 255, 255, 1),
+    inset 0 -4px 8px rgba(124, 58, 237, 0.10);
+}
+
+.clay-btn:active {
+  transform: translateY(1px);
+  box-shadow:
+    0 3px 8px -2px rgba(76, 56, 130, 0.14),
+    inset 0 2px 5px rgba(124, 58, 237, 0.12);
+}
+
+.clay-btn-mint {
+  background: linear-gradient(145deg, #c7f0d8, #9ee0bb);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  border-radius: 16px;
+  color: #134e32;
+  box-shadow:
+    0 8px 18px -5px rgba(16, 120, 72, 0.25),
+    inset 0 3px 8px rgba(255, 255, 255, 0.85),
+    inset 0 -5px 10px rgba(16, 120, 72, 0.18);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.clay-btn-mint:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 11px 22px -6px rgba(16, 120, 72, 0.30),
+    inset 0 3px 8px rgba(255, 255, 255, 0.92),
+    inset 0 -5px 10px rgba(16, 120, 72, 0.20);
+}
+
+.clay-btn-mint:active {
+  transform: translateY(1px);
+}
+
+.clay-btn-violet {
+  background: linear-gradient(145deg, #9d7af7, #7c52eb);
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  border-radius: 16px;
+  color: #ffffff;
+  box-shadow:
+    0 10px 20px -6px rgba(109, 40, 217, 0.38),
+    inset 0 3px 7px rgba(255, 255, 255, 0.45),
+    inset 0 -5px 10px rgba(46, 16, 101, 0.28);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.clay-pill {
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 4px 10px -3px rgba(76, 56, 130, 0.12),
+    inset 0 2px 4px rgba(255, 255, 255, 0.9),
+    inset 0 -2px 5px rgba(76, 56, 130, 0.08);
+}
+
+/* ─── Reduced motion ─────────────────────────────────────────*/
+@media (prefers-reduced-motion: reduce) {
+  .aurora-a, .aurora-b, .aurora-c, .aurora-d, .aurora-e,
+  .animate-blob, .animate-float, .animate-infinite-scroll,
+  .animate-dash-flow, .animate-dash-flow-slow,
+  .animate-gradient-text {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,129 @@
+export type Difficulty = "Beginner" | "Intermediate" | "Advanced";
+
+export type NodeKind =
+  | "client"
+  | "server"
+  | "database"
+  | "storage"
+  | "queue"
+  | "worker"
+  | "cache"
+  | "router"
+  | "analytics"
+  | "alert";
+
+export type NodeStatus = "idle" | "active" | "success" | "warning" | "error";
+
+export interface DiagramNode {
+  id: string;
+  label: string;
+  sublabel?: string;
+  kind: NodeKind;
+  /** Percentage coordinates (0–100) on the canvas */
+  x: number;
+  y: number;
+  status?: NodeStatus;
+  /** Optional small pill badge on the node, e.g. "64 MB" or "3x Lag" */
+  badge?: string;
+}
+
+export interface DiagramEdge {
+  id: string;
+  from: string;
+  to: string;
+  label?: string;
+  active?: boolean;
+  /** Visual packet style when active */
+  variant?: "normal" | "fast" | "bottleneck" | "error" | "dashed";
+  /** Number of animated packets along the edge */
+  packets?: number;
+}
+
+export interface StepMetric {
+  label: string;
+  value: string;
+  tone?: "neutral" | "good" | "warn" | "bad";
+}
+
+export interface LessonStep {
+  id: string;
+  title: string;
+  description: string;
+  keyIdea?: string;
+  nodes: DiagramNode[];
+  edges: DiagramEdge[];
+  metrics: StepMetric[];
+}
+
+export interface Lesson {
+  slug: string;
+  moduleId: string;
+  number: number; // 1..26
+  title: string;
+  durationMin: number;
+  difficulty: Difficulty;
+  scenario: string;
+  youWillLearn: string[];
+  steps: LessonStep[];
+}
+
+export interface Module {
+  id: string;
+  number: string; // "01".."06"
+  title: string;
+  subtitle: string;
+  accentColor: string;
+  lessons: Lesson[];
+}
+
+export interface PracticeQuestion {
+  id: string;
+  title: string;
+  moduleTitle: string;
+  difficulty: Difficulty;
+  durationMin: number;
+  scenario: string;
+  question: string;
+  options: {
+    id: string;
+    label: string;
+    detail: string;
+    outcome?: {
+      badge: string;
+      nodes: DiagramNode[];
+      edges: DiagramEdge[];
+      metrics: StepMetric[];
+    };
+  }[];
+  correctOptionId: string;
+  explanation: string;
+  beforeNodes: DiagramNode[];
+  beforeEdges: DiagramEdge[];
+  beforeMetrics: StepMetric[];
+  afterNodes: DiagramNode[];
+  afterEdges: DiagramEdge[];
+  afterMetrics: StepMetric[];
+}
+
+export interface Blueprint {
+  id: string;
+  title: string;
+  subtitle: string;
+  scale: string;
+  latencyTarget: string;
+  stack: string[];
+  flow: string[];
+  tradeoffs: { decision: string; why: string }[];
+  relatedLessonSlug: string;
+}
+
+export interface Cheatsheet {
+  id: string;
+  title: string;
+  category: string;
+  summary: string;
+  columns: string[];
+  rows: string[][];
+  formulas?: { label: string; value: string }[];
+}
+

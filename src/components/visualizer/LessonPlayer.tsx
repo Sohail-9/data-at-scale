@@ -1,0 +1,425 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Clock,
+  Lightbulb,
+  Pause,
+  Play,
+  RotateCcw,
+} from "lucide-react";
+import type { Lesson, Module } from "@/types/curriculum";
+import { useProgress } from "@/lib/progress";
+import CourseSidebar from "@/components/platform/CourseSidebar";
+import StepDiagram from "./StepDiagram";
+
+interface LessonPlayerProps {
+  lesson: Lesson;
+  module: Module;
+  prevLesson?: Lesson;
+  nextLesson?: Lesson;
+}
+
+export default function LessonPlayer({
+  lesson,
+  module,
+  prevLesson,
+  nextLesson,
+}: LessonPlayerProps) {
+  const [stepIndex, setStepIndex] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const { isCompleted, toggleLesson, markCompleted } = useProgress();
+
+  const totalSteps = lesson.steps.length;
+  const currentStep = lesson.steps[stepIndex] ?? lesson.steps[0];
+  const nextStepObj = stepIndex < totalSteps - 1 ? lesson.steps[stepIndex + 1] : null;
+  const completed = isCompleted(lesson.slug);
+  const lessonIndexInMod =
+    module.lessons.findIndex((l) => l.slug === lesson.slug) + 1;
+
+  // Auto-mark complete when reaching the final step
+  useEffect(() => {
+    if (stepIndex === totalSteps - 1) {
+      markCompleted(lesson.slug);
+    }
+  }, [stepIndex, totalSteps, lesson.slug, markCompleted]);
+
+  const goNext = useCallback(() => {
+    setStepIndex((prev) => {
+      if (prev >= totalSteps - 1) {
+        setIsPlaying(false);
+        return prev;
+      }
+      return prev + 1;
+    });
+  }, [totalSteps]);
+
+  const goPrev = useCallback(() => {
+    setIsPlaying(false);
+    setStepIndex((prev) => Math.max(0, prev - 1));
+  }, []);
+
+  const replay = useCallback(() => {
+    setStepIndex(0);
+    setIsPlaying(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isPlaying) return;
+    const timer = window.setInterval(() => {
+      setStepIndex((prev) => {
+        if (prev >= totalSteps - 1) {
+          setIsPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 2600);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, totalSteps]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        setIsPlaying((p) => {
+          if (!p && stepIndex >= totalSteps - 1) {
+            setStepIndex(0);
+          }
+          return !p;
+        });
+      } else if (e.code === "ArrowRight") {
+        e.preventDefault();
+        goNext();
+      } else if (e.code === "ArrowLeft") {
+        e.preventDefault();
+        goPrev();
+      } else if (e.key === "r" || e.key === "R") {
+        if (!e.metaKey && !e.ctrlKey) {
+          e.preventDefault();
+          replay();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [goNext, goPrev, replay, stepIndex, totalSteps]);
+
+  return (
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-5">
+      <div className="flex flex-col xl:flex-row gap-5 items-start">
+        {/* LEFT RAIL: Collapsible Course Sidebar */}
+        <CourseSidebar activeSlug={lesson.slug} />
+
+        {/* CENTER + RIGHT WORKSPACE */}
+        <div className="flex-1 min-w-0 w-full">
+          {/* Lesson Header */}
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="text-xs font-mono font-semibold text-[#6a608a] mb-1">
+                {module.number}. {module.title} · Lesson {lessonIndexInMod} of{" "}
+                {module.lessons.length}
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#241e38] font-heading">
+                {lesson.title}
+              </h1>
+              <p className="mt-1 text-sm text-[#595075] max-w-3xl">
+                {lesson.scenario}
+              </p>
+
+              {/* Pastel Clay Tags (mint / lavender / peach) */}
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <span className="clay-pill inline-flex items-center gap-1 px-3 py-1 bg-[#d8f3dc] text-[#134e32] text-[11px] font-mono font-semibold">
+                  <Clock className="w-3 h-3" />
+                  {lesson.durationMin} min
+                </span>
+                <span className="clay-pill px-3 py-1 bg-[#fef3c7] text-[#78350f] text-[11px] font-mono font-semibold">
+                  {lesson.difficulty}
+                </span>
+                <span className="clay-pill px-3 py-1 bg-[#ede9fe] text-[#5b21b6] text-[11px] font-mono font-semibold">
+                  {totalSteps} steps
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => toggleLesson(lesson.slug)}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold cursor-pointer ${
+                completed ? "clay-btn-mint" : "clay-btn text-[#241e38]"
+              }`}
+            >
+              <span
+                className={`w-4 h-4 rounded-md flex items-center justify-center ${
+                  completed ? "bg-[#134e32] text-[#c7f0d8]" : "bg-[#ebe6f7]"
+                }`}
+              >
+                {completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+              </span>
+              {completed ? "Completed" : "Mark Complete"}
+            </button>
+          </div>
+
+          {/* 2-Column Stage + Right Guide Rail */}
+          <div className="grid grid-cols-1 lg:grid-cols-[1.65fr_1fr] gap-5 items-start">
+            {/* CENTER STAGE */}
+            <div className="space-y-3.5 min-w-0">
+              {/* Stage HUD (Metrics Bar above Canvas) */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {currentStep.metrics.map((metric) => {
+                  const toneClass =
+                    metric.tone === "good"
+                      ? "!bg-gradient-to-br !from-[#e9fbf0] !to-[#d1f5df] text-[#134e32]"
+                      : metric.tone === "warn"
+                      ? "!bg-gradient-to-br !from-[#fffbeb] !to-[#fef0c7] text-[#92400e]"
+                      : metric.tone === "bad"
+                      ? "!bg-gradient-to-br !from-[#fff1f2] !to-[#ffe0e5] text-[#9f1239]"
+                      : "text-[#241e38]";
+
+                  return (
+                    <div
+                      key={metric.label}
+                      className={`clay-card !rounded-2xl px-3.5 py-2.5 ${toneClass}`}
+                    >
+                      <div className="text-[10px] font-mono uppercase tracking-wider opacity-70">
+                        {metric.label}
+                      </div>
+                      <div className="text-sm font-mono font-bold mt-0.5">
+                        {metric.value}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Isometric Canvas + Floating Replay/Pause Tools */}
+              <div className="relative">
+                <StepDiagram
+                  nodes={currentStep.nodes}
+                  edges={currentStep.edges}
+                  stepKey={`${lesson.slug}-${currentStep.id}`}
+                />
+
+                {/* Stage Tools (bottom-left inside canvas) */}
+                <div className="absolute bottom-3 left-3 z-30 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={replay}
+                    className="clay-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-mono font-bold text-[#241e38] cursor-pointer"
+                    title="Replay (R)"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Replay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isPlaying && stepIndex >= totalSteps - 1) {
+                        setStepIndex(0);
+                      }
+                      setIsPlaying((p) => !p);
+                    }}
+                    className="clay-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-mono font-bold text-[#241e38] cursor-pointer"
+                    title="Play / Pause (Space)"
+                  >
+                    {isPlaying ? (
+                      <>
+                        <Pause className="w-3.5 h-3.5" />
+                        Pause
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5" />
+                        Play
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Horizontal Step Timeline Card below Canvas */}
+              <div className="clay-card p-4">
+                <div className="flex items-center justify-between text-[11px] font-mono text-[#6a608a] mb-3">
+                  <span className="font-bold text-[#241e38]">TIMELINE</span>
+                  <span>
+                    {stepIndex + 1} / {totalSteps}
+                  </span>
+                </div>
+                <div className="relative flex items-start justify-between gap-2 overflow-x-auto pb-1">
+                  {lesson.steps.map((s, idx) => {
+                    const active = idx === stepIndex;
+                    const past = idx < stepIndex;
+
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          setIsPlaying(false);
+                          setStepIndex(idx);
+                        }}
+                        className="flex-1 min-w-[82px] flex flex-col items-center text-center group cursor-pointer"
+                      >
+                        <div
+                          className={`w-8 h-8 rounded-full font-mono text-xs font-bold flex items-center justify-center transition-all ${
+                            active
+                              ? "clay-btn-violet scale-110"
+                              : past
+                              ? "clay-btn-mint"
+                              : "clay-btn text-[#595075]"
+                          }`}
+                        >
+                          {idx + 1}
+                        </div>
+                        <span
+                          className={`mt-1.5 text-[11px] leading-tight line-clamp-2 ${
+                            active
+                              ? "font-bold text-[#241e38]"
+                              : "text-[#6a608a]"
+                          }`}
+                        >
+                          {s.title}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* RIGHT GUIDE RAIL */}
+            <div className="space-y-4">
+              <div className="clay-card p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-xs font-mono font-bold text-[#241e38]">
+                    STEP {stepIndex + 1} / {totalSteps}
+                  </span>
+                  {stepIndex === 0 && (
+                    <span className="clay-pill px-2.5 py-0.5 bg-[#ffe4e6] text-[#9f1239] text-[10px] font-mono font-bold">
+                      PROBLEM
+                    </span>
+                  )}
+                </div>
+
+                <h2 className="text-lg font-bold text-[#241e38] font-heading">
+                  {currentStep.title}
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-[#4a4263]">
+                  {currentStep.description}
+                </p>
+
+                {/* KEY IDEA Lavender Clay Callout */}
+                {currentStep.keyIdea && (
+                  <div className="mt-4 clay-panel !rounded-2xl p-3.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#5b21b6] mb-1">
+                      <Lightbulb className="w-3.5 h-3.5" />
+                      KEY IDEA
+                    </div>
+                    <p className="text-xs leading-relaxed text-[#3b0764]">
+                      {currentStep.keyIdea}
+                    </p>
+                  </div>
+                )}
+
+                {/* Tactile Clay Back / Next Step Buttons */}
+                <div className="mt-5 flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={goPrev}
+                    disabled={stepIndex === 0}
+                    className="clay-btn px-4 py-2.5 text-xs font-bold text-[#241e38] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    ← Back
+                  </button>
+
+                  {nextStepObj ? (
+                    <button
+                      type="button"
+                      onClick={goNext}
+                      className="clay-btn-mint flex-1 px-4 py-2.5 text-xs font-bold truncate cursor-pointer text-center"
+                    >
+                      Next: {nextStepObj.title} →
+                    </button>
+                  ) : nextLesson ? (
+                    <Link
+                      href={`/lesson/${nextLesson.slug}`}
+                      className="clay-btn-mint flex-1 px-4 py-2.5 text-xs font-bold truncate text-center"
+                    >
+                      Next Lesson: {nextLesson.title} →
+                    </Link>
+                  ) : (
+                    <Link
+                      href="/practice"
+                      className="clay-btn-mint flex-1 px-4 py-2.5 text-xs font-bold truncate text-center"
+                    >
+                      Go to Practice →
+                    </Link>
+                  )}
+                </div>
+              </div>
+
+              {/* YOU'LL LEARN Checklist */}
+              <div className="clay-panel p-4">
+                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#241e38] mb-2.5">
+                  YOU&apos;LL LEARN
+                </div>
+                <ul className="space-y-2">
+                  {lesson.youWillLearn.map((item) => (
+                    <li
+                      key={item}
+                      className="flex items-start gap-2 text-xs text-[#3b3355]"
+                    >
+                      <span className="w-4 h-4 rounded-md bg-white/90 shadow-xs flex items-center justify-center shrink-0 mt-0.5">
+                        <Check className="w-2.5 h-2.5 text-[#5b21b6]" />
+                      </span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Prev / Next Lesson Footer */}
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {prevLesson ? (
+                  <Link
+                    href={`/lesson/${prevLesson.slug}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-700 hover:text-[#1e1b18]"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    {prevLesson.title}
+                  </Link>
+                ) : (
+                  <span />
+                )}
+                {nextLesson && (
+                  <Link
+                    href={`/lesson/${nextLesson.slug}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-700 hover:text-[#1e1b18]"
+                  >
+                    {nextLesson.title}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
