@@ -23,9 +23,18 @@ export const module01Storage: Module = {
       steps: [
         {
           id: "s1",
-          title: "Query Arrives at Engine",
+          chapter: "problem",
+          title: "The 38-Second Query",
           description: "The analytics engine parses SELECT SUM(amount) FROM orders. Only 1 out of 24 columns is needed.",
-          keyIdea: "Analytical queries are usually wide-table, few-column aggregations.",
+          body: [
+            "An analyst runs a simple daily revenue total: SELECT SUM(amount) FROM orders. The table has 24 columns (customer_id, address, user_agent, timestamps, etc.) and 120 million rows.",
+            "Even though the query only touches 1 column (amount), running it against CSV takes 38.2 seconds—while the exact same data in Parquet finishes in 1.4 seconds. To see why, we have to look at how bytes are laid out on disk.",
+          ],
+          callout: {
+            kind: "insight",
+            title: "WHY STORAGE LAYOUT MATTERS",
+            text: "Analytical queries are usually wide-table, few-column aggregations. Your file format decides whether the engine reads 100% of the table or just the 4% you actually asked for.",
+          },
           nodes: [
             { id: "client", label: "Analyst SQL", sublabel: "SUM(amount)", kind: "client", x: 14, y: 50, status: "active" },
             { id: "engine", label: "Query Engine", sublabel: "Trino / DuckDB", kind: "worker", x: 48, y: 50, status: "idle" },
@@ -46,9 +55,18 @@ export const module01Storage: Module = {
         },
         {
           id: "s2",
+          chapter: "walkthrough",
           title: "CSV Forces a Full Row Scan",
           description: "Because CSV stores row 1 completely before row 2, the engine must read and parse every delimiter across all 24 columns just to extract amount.",
-          keyIdea: "Row formats have no byte-offset index per column.",
+          body: [
+            "Row-oriented formats like CSV and JSON write every column of row 1 contiguously, followed by a newline, then row 2. There is no byte-offset index telling the engine where column #17 (amount) starts.",
+            "So the engine has no choice: it downloads all 40 GB from object storage, scans every byte for commas and quotes, parses 23 irrelevant columns into memory, and throws them away.",
+          ],
+          callout: {
+            kind: "math",
+            title: "WASTED I/O & CPU MATH",
+            text: "At ~1.05 GB/s S3 + CPU CSV parsing throughput, reading 40 GB takes ~38 seconds—and 96% of those bytes were never used by SUM(amount).",
+          },
           nodes: [
             { id: "client", label: "Analyst SQL", sublabel: "Waiting...", kind: "client", x: 14, y: 50, status: "idle" },
             { id: "engine", label: "Query Engine", sublabel: "Parsing 24 cols", kind: "worker", x: 48, y: 50, status: "warning", badge: "CPU Bound" },
@@ -69,9 +87,23 @@ export const module01Storage: Module = {
         },
         {
           id: "s3",
+          chapter: "walkthrough",
           title: "Parquet Reads Footer Metadata First",
           description: "Parquet stores a footer at the end of each file listing exact byte offsets for every Row Group and Column Chunk.",
-          keyIdea: "A single range-GET on the footer tells the engine exactly where 'amount' lives.",
+          body: [
+            "Parquet flips the layout: it groups rows into ~128 MB Row Groups, and inside each Row Group it stores every column's values contiguously as its own Column Chunk.",
+            "At the very end of the file, Parquet writes a compact Footer containing the schema, exact byte offsets for every chunk, and min/max statistics. The engine issues a single 64 KB HTTP Range GET on the tail of the file to map out where 'amount' lives.",
+          ],
+          callout: {
+            kind: "code",
+            title: "HOW THE ENGINE READS THE FOOTER",
+            text: "Instead of downloading the 4.8 GB file, the engine reads only the last 64 KB first—then jumps straight to the exact byte range of the 'amount' column.",
+            code: `-- Parquet file layout on S3:
+[Row Group 0: col1..col24 chunks]
+[Row Group 1: col1..col24 chunks]
+[Footer (64 KB): byte offsets + min/max stats]
+[4-byte magic: "PAR1"]`,
+          },
           nodes: [
             { id: "client", label: "Analyst SQL", sublabel: "SUM(amount)", kind: "client", x: 14, y: 50, status: "idle" },
             { id: "engine", label: "Query Engine", sublabel: "Read Footer", kind: "worker", x: 48, y: 50, status: "active" },
@@ -92,9 +124,27 @@ export const module01Storage: Module = {
         },
         {
           id: "s4",
+          chapter: "walkthrough",
           title: "Column Projection + RLE Compression",
           description: "The engine issues HTTP Range GETs only for the 'amount' column chunks. Similar values compress tightly with dictionary + Zstd.",
-          keyIdea: "Column projection cuts I/O by 98%+ on wide tables.",
+          body: [
+            "Armed with the footer offsets, the engine skips all 23 unused columns and fetches only the 'amount' column chunks across the Row Groups.",
+            "Because all values in a chunk share the same data type (e.g., DECIMAL/INT64) and often repeat, encodings like Dictionary, Run-Length Encoding (RLE), and Zstd shrink the column from ~960 MB raw down to just 180 MB.",
+          ],
+          compare: {
+            leftTitle: "CSV (Row-Major)",
+            leftItems: [
+              "Scans all 24 columns (40 GB)",
+              "Text parsing overhead per field",
+              "Poor compression across mixed types",
+            ],
+            rightTitle: "Parquet (Columnar)",
+            rightItems: [
+              "Reads 1 column chunk (180 MB)",
+              "Binary, vectorized SIMD decoding",
+              "5–10x smaller via RLE + Dictionary",
+            ],
+          },
           nodes: [
             { id: "client", label: "Analyst SQL", sublabel: "Receiving result", kind: "client", x: 14, y: 50, status: "success" },
             { id: "engine", label: "Query Engine", sublabel: "Vectorized Sum", kind: "worker", x: 48, y: 50, status: "success" },
@@ -111,6 +161,66 @@ export const module01Storage: Module = {
             { label: "Bytes Scanned", value: "180 MB", tone: "good" },
             { label: "Elapsed", value: "1.4 s", tone: "good" },
             { label: "Speedup", value: "27x faster", tone: "good" },
+          ],
+        },
+        {
+          id: "s5",
+          chapter: "edge-case",
+          title: "When Columnar Hurts: SELECT * Point Lookups",
+          description: "If a query reads all 24 columns for a single order_id, Parquet has to stitch 24 separate chunks together.",
+          body: [
+            "Columnar isn't free. If an API or debugging query runs SELECT * FROM orders WHERE order_id = 'ord_9912', the engine must issue 24 separate Range GETs (one per column) and reassemble the row.",
+            "That's why transactional databases (Postgres, MySQL) stay row-major for OLTP point lookups, while data lakes and warehouses (DuckDB, Snowflake, BigQuery, Trino) use columnar storage for OLAP analytics.",
+          ],
+          callout: {
+            kind: "warning",
+            title: "AVOID SELECT * IN ANALYTICS",
+            text: "Running SELECT * on a 200-column Parquet table defeats column projection and forces the engine to decode every chunk.",
+          },
+          nodes: [
+            { id: "client", label: "SELECT *", sublabel: "All 24 columns", kind: "client", x: 14, y: 50, status: "warning" },
+            { id: "engine", label: "Query Engine", sublabel: "24 Range GETs", kind: "worker", x: 48, y: 50, status: "warning", badge: "Row Assembly" },
+            { id: "pq", label: "24 Column Chunks", sublabel: "Must read all", kind: "storage", x: 84, y: 50, status: "warning", badge: "4.8 GB" },
+          ],
+          edges: [
+            { id: "e1", from: "client", to: "engine", label: "SELECT *", active: true, variant: "bottleneck", packets: 2 },
+            { id: "e2", from: "pq", to: "engine", label: "24 chunks", active: true, variant: "bottleneck", packets: 4 },
+          ],
+          metrics: [
+            { label: "Columns Needed", value: "24 / 24", tone: "warn" },
+            { label: "Range GETs", value: "24x more", tone: "warn" },
+            { label: "Bytes Scanned", value: "4.8 GB", tone: "warn" },
+            { label: "Best Format", value: "Row (OLTP)", tone: "neutral" },
+          ],
+        },
+        {
+          id: "s6",
+          chapter: "recap",
+          title: "Recap: Choosing Your Storage Layout",
+          description: "Parquet cut this query from 40 GB to 180 MB (27x faster) by combining footer metadata, column projection, and type-specific compression.",
+          body: [
+            "Of the 38.2 seconds spent on CSV, almost all of it was wasted reading and parsing 23 columns the query never asked for. Parquet's footer + column chunks cut I/O by 99.5%.",
+          ],
+          takeaways: [
+            "Use row-major (Postgres, JSON/CSV) for OLTP single-row reads/writes or streaming ingestion buffers.",
+            "Use columnar (Parquet/ORC) for analytical scans, aggregations, and data lake storage.",
+            "Target 128–512 MB Parquet files with ~128 MB Row Groups so footers stay compact and S3 Range GETs stay fast.",
+            "Always project only the columns you need—avoid SELECT * in production analytics.",
+          ],
+          nodes: [
+            { id: "client", label: "OLAP Query", sublabel: "Projected cols", kind: "client", x: 18, y: 50, status: "success" },
+            { id: "engine", label: "Vector Engine", sublabel: "SIMD + Stats", kind: "worker", x: 50, y: 50, status: "success" },
+            { id: "pq", label: "Parquet Lake", sublabel: "128 MB Row Groups", kind: "storage", x: 82, y: 50, status: "success", badge: "27x Faster" },
+          ],
+          edges: [
+            { id: "e1", from: "client", to: "engine", active: true, variant: "fast", packets: 2 },
+            { id: "e2", from: "pq", to: "engine", label: "180 MB / 1.4s", active: true, variant: "fast", packets: 2 },
+          ],
+          metrics: [
+            { label: "I/O Reduction", value: "99.5%", tone: "good" },
+            { label: "Compression", value: "8.3x", tone: "good" },
+            { label: "Speedup", value: "27x", tone: "good" },
+            { label: "File Target", value: "128–512 MB", tone: "good" },
           ],
         },
       ],

@@ -45,11 +45,32 @@ export interface StepMetric {
   tone?: "neutral" | "good" | "warn" | "bad";
 }
 
+export type StepChapter = "problem" | "walkthrough" | "edge-case" | "recap";
+
+export interface StepCallout {
+  kind: "insight" | "warning" | "math" | "code";
+  title?: string;
+  text: string;
+  code?: string;
+}
+
+export interface StepCompare {
+  leftTitle: string;
+  leftItems: string[];
+  rightTitle: string;
+  rightItems: string[];
+}
+
 export interface LessonStep {
   id: string;
   title: string;
   description: string;
+  chapter?: StepChapter;
+  body?: string[];
   keyIdea?: string;
+  callout?: StepCallout;
+  compare?: StepCompare;
+  takeaways?: string[];
   nodes: DiagramNode[];
   edges: DiagramEdge[];
   metrics: StepMetric[];

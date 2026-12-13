@@ -3,14 +3,18 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Calculator,
   Check,
   Clock,
+  Code2,
   Lightbulb,
   Pause,
   Play,
   RotateCcw,
+  Sparkles,
 } from "lucide-react";
 import type { Lesson, Module } from "@/types/curriculum";
 import { useProgress } from "@/lib/progress";
@@ -309,30 +313,184 @@ export default function LessonPlayer({
                   <span className="text-xs font-mono font-bold text-[#241e38]">
                     STEP {stepIndex + 1} / {totalSteps}
                   </span>
-                  {stepIndex === 0 && (
-                    <span className="clay-pill px-2.5 py-0.5 bg-[#ffe4e6] text-[#9f1239] text-[10px] font-mono font-bold">
-                      PROBLEM
-                    </span>
-                  )}
+                  {(() => {
+                    const chapter =
+                      currentStep.chapter ??
+                      (stepIndex === 0 ? "problem" : undefined);
+                    if (!chapter) return null;
+                    const badgeMap = {
+                      problem: {
+                        label: "PROBLEM",
+                        cls: "bg-[#ffe4e6] text-[#9f1239]",
+                      },
+                      walkthrough: {
+                        label: "WALKTHROUGH",
+                        cls: "bg-[#ede9fe] text-[#5b21b6]",
+                      },
+                      "edge-case": {
+                        label: "EDGE CASE",
+                        cls: "bg-[#fef3c7] text-[#92400e]",
+                      },
+                      recap: {
+                        label: "RECAP",
+                        cls: "bg-[#d1fae5] text-[#065f46]",
+                      },
+                    }[chapter];
+                    return (
+                      <span
+                        className={`clay-pill px-2.5 py-0.5 text-[10px] font-mono font-bold ${badgeMap.cls}`}
+                      >
+                        {badgeMap.label}
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <h2 className="text-lg font-bold text-[#241e38] font-heading">
                   {currentStep.title}
                 </h2>
-                <p className="mt-2 text-sm leading-relaxed text-[#4a4263]">
-                  {currentStep.description}
-                </p>
 
-                {/* KEY IDEA Lavender Clay Callout */}
-                {currentStep.keyIdea && (
-                  <div className="mt-4 clay-panel !rounded-2xl p-3.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#5b21b6] mb-1">
-                      <Lightbulb className="w-3.5 h-3.5" />
-                      KEY IDEA
+                {currentStep.body && currentStep.body.length > 0 ? (
+                  <div className="mt-2.5 space-y-2.5">
+                    {currentStep.body.map((para, i) => (
+                      <p
+                        key={i}
+                        className="text-sm leading-relaxed text-[#4a4263]"
+                      >
+                        {para}
+                      </p>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-sm leading-relaxed text-[#4a4263]">
+                    {currentStep.description}
+                  </p>
+                )}
+
+                {/* Typed Callout (or legacy keyIdea) */}
+                {currentStep.callout ? (
+                  (() => {
+                    const c = currentStep.callout;
+                    const styles = {
+                      insight: {
+                        wrap: "bg-[#f3e8ff]/70 border-[#ddd6fe]",
+                        title: "text-[#5b21b6]",
+                        body: "text-[#3b0764]",
+                        defaultTitle: "KEY INSIGHT",
+                        Icon: Lightbulb,
+                      },
+                      warning: {
+                        wrap: "bg-[#fff1f2]/90 border-[#fecdd3]",
+                        title: "text-[#9f1239]",
+                        body: "text-[#881337]",
+                        defaultTitle: "WATCH OUT",
+                        Icon: AlertTriangle,
+                      },
+                      math: {
+                        wrap: "bg-[#ecfeff]/90 border-[#a5f3fc]",
+                        title: "text-[#0e7490]",
+                        body: "text-[#164e63]",
+                        defaultTitle: "BACK-OF-THE-ENVELOPE MATH",
+                        Icon: Calculator,
+                      },
+                      code: {
+                        wrap: "bg-[#f8fafc] border-[#e2e8f0]",
+                        title: "text-[#334155]",
+                        body: "text-[#334155]",
+                        defaultTitle: "IN PRODUCTION",
+                        Icon: Code2,
+                      },
+                    }[c.kind];
+                    const CalloutIcon = styles.Icon;
+                    return (
+                      <div
+                        className={`mt-4 rounded-2xl border p-3.5 ${styles.wrap}`}
+                      >
+                        <div
+                          className={`flex items-center gap-1.5 text-[11px] font-mono font-bold mb-1 ${styles.title}`}
+                        >
+                          <CalloutIcon className="w-3.5 h-3.5" />
+                          {c.title ?? styles.defaultTitle}
+                        </div>
+                        <p className={`text-xs leading-relaxed ${styles.body}`}>
+                          {c.text}
+                        </p>
+                        {c.code && (
+                          <pre className="mt-2.5 overflow-x-auto rounded-xl bg-[#1e1b2e] p-3 text-[11px] leading-relaxed font-mono text-[#e2e8f0]">
+                            <code>{c.code}</code>
+                          </pre>
+                        )}
+                      </div>
+                    );
+                  })()
+                ) : (
+                  currentStep.keyIdea && (
+                    <div className="mt-4 clay-panel !rounded-2xl p-3.5">
+                      <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#5b21b6] mb-1">
+                        <Lightbulb className="w-3.5 h-3.5" />
+                        KEY IDEA
+                      </div>
+                      <p className="text-xs leading-relaxed text-[#3b0764]">
+                        {currentStep.keyIdea}
+                      </p>
                     </div>
-                    <p className="text-xs leading-relaxed text-[#3b0764]">
-                      {currentStep.keyIdea}
-                    </p>
+                  )
+                )}
+
+                {/* Side-by-side Comparison Card */}
+                {currentStep.compare && (
+                  <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="rounded-2xl border border-[#e5e0f5] bg-white/80 p-3">
+                      <div className="text-[11px] font-mono font-bold text-[#6a608a] mb-1.5">
+                        {currentStep.compare.leftTitle}
+                      </div>
+                      <ul className="space-y-1">
+                        {currentStep.compare.leftItems.map((item) => (
+                          <li
+                            key={item}
+                            className="text-xs text-[#4a4263] leading-snug"
+                          >
+                            • {item}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="rounded-2xl border border-[#c4b5fd] bg-[#f5f3ff]/80 p-3">
+                      <div className="text-[11px] font-mono font-bold text-[#5b21b6] mb-1.5">
+                        {currentStep.compare.rightTitle}
+                      </div>
+                      <ul className="space-y-1">
+                        {currentStep.compare.rightItems.map((item) => (
+                          <li
+                            key={item}
+                            className="text-xs text-[#241e38] leading-snug"
+                          >
+                            • {item}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+
+                {/* Recap Takeaways */}
+                {currentStep.takeaways && currentStep.takeaways.length > 0 && (
+                  <div className="mt-4 rounded-2xl border border-[#a7f3d0] bg-[#ecfdf5]/80 p-3.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#065f46] mb-2">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      TAKEAWAYS
+                    </div>
+                    <ul className="space-y-1.5">
+                      {currentStep.takeaways.map((item) => (
+                        <li
+                          key={item}
+                          className="flex items-start gap-2 text-xs text-[#064e3b]"
+                        >
+                          <Check className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#059669]" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
 
