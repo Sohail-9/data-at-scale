@@ -625,6 +625,201 @@ export const PRACTICE_QUESTIONS: PracticeQuestion[] = [
       { id: "e3", from: "con", to: "dlq", label: "Bad msg", active: true, variant: "bottleneck", packets: 1 },
     ],
   },
+  {
+    id: "pq-watermarks",
+    title: "Mobile Events Delayed by Tunnel Connectivity",
+    moduleTitle: "03. Streaming & Ingestion",
+    difficulty: "Intermediate",
+    durationMin: 4,
+    scenario: "A Flink tumbling 5-minute window aggregates mobile app checkouts. Users on subways arrive 4 minutes late, and their events are being silently dropped.",
+    question: "How do you capture late mobile events without waiting forever to emit window results?",
+    hint: "Watermarks track event-time progress; bounded out-of-orderness lets windows wait a fixed grace period.",
+    relatedLessonSlug: "watermarks-late-data",
+    options: [
+      {
+        id: "a",
+        label: "Switch to processing-time windows",
+        detail: "Assigns events to the wall-clock minute they reach Kafka, corrupting historical hourly metrics.",
+      },
+      {
+        id: "b",
+        label: "Set a 5-minute bounded-out-of-orderness watermark + allowedLateness",
+        detail: "Holds windows open for late events up to 5 min and emits updates for stragglers without unbounded RAM.",
+      },
+      {
+        id: "c",
+        label: "Keep all windows open forever in RocksDB state",
+        detail: "State grows without bound until TaskManagers OOM.",
+      },
+      {
+        id: "d",
+        label: "Drop events older than 10 seconds at the Kafka producer",
+        detail: "Loses valid offline-first mobile checkout revenue.",
+      },
+    ],
+    correctOptionId: "b",
+    explanation: "Bounded-out-of-orderness watermarks (e.g., max_event_ts - 5 min) paired with allowedLateness let Flink absorb mobile network delays while bounding RocksDB state size.",
+    beforeMetrics: [
+      { label: "Late Events", value: "Dropped (12%)", tone: "bad" },
+      { label: "Window Accuracy", value: "88%", tone: "warn" },
+      { label: "State Size", value: "2 GB", tone: "neutral" },
+      { label: "Emit Latency", value: "0s grace", tone: "neutral" },
+    ],
+    beforeNodes: [
+      { id: "mob", label: "Subway User", sublabel: "4m late event", kind: "client", x: 18, y: 50, status: "warning" },
+      { id: "flk", label: "Flink Window", sublabel: "Closed at T+0", kind: "worker", x: 54, y: 50, status: "error", badge: "Dropped" },
+      { id: "dw", label: "Hourly Metrics", sublabel: "Under-counted", kind: "database", x: 85, y: 50, status: "error" },
+    ],
+    beforeEdges: [
+      { id: "e1", from: "mob", to: "flk", label: "ts = T-4m", active: true, variant: "error", packets: 2 },
+      { id: "e2", from: "flk", to: "dw", active: false },
+    ],
+    afterMetrics: [
+      { label: "Late Events", value: "Captured (99.8%)", tone: "good" },
+      { label: "Window Accuracy", value: "99.8%", tone: "good" },
+      { label: "State Size", value: "4.2 GB (Bounded)", tone: "good" },
+      { label: "Grace Window", value: "5 min", tone: "good" },
+    ],
+    afterNodes: [
+      { id: "mob", label: "Subway User", sublabel: "4m late event", kind: "client", x: 18, y: 50, status: "active" },
+      { id: "flk", label: "Flink Watermark", sublabel: "Grace: 5 min", kind: "worker", x: 54, y: 50, status: "success", badge: "Captured" },
+      { id: "dw", label: "Hourly Metrics", sublabel: "Accurate", kind: "database", x: 85, y: 50, status: "success" },
+    ],
+    afterEdges: [
+      { id: "e1", from: "mob", to: "flk", label: "ts = T-4m", active: true, variant: "fast", packets: 2 },
+      { id: "e2", from: "flk", to: "dw", label: "Updated window", active: true, variant: "fast", packets: 2 },
+    ],
+  },
+  {
+    id: "pq-incremental",
+    title: "Nightly dbt Run Scanning 8 TB for 2 GB of New Rows",
+    moduleTitle: "04. Warehousing & Modeling",
+    difficulty: "Beginner",
+    durationMin: 3,
+    scenario: "A dbt model rebuilds an 8 TB orders_enriched table from scratch every night, costing $40/run even though only 2 GB changes daily.",
+    question: "What is the safest way to convert it to an incremental model without missing late updates?",
+    hint: "Use a sliding lookback window (e.g., 3 days) paired with incremental_predicates on the partition column.",
+    relatedLessonSlug: "incremental-merges",
+    options: [
+      {
+        id: "a",
+        label: "Keep full-refresh but double the Snowflake warehouse size",
+        detail: "Doubles credits per minute while still scanning all 8 TB every night.",
+      },
+      {
+        id: "b",
+        label: "Incremental MERGE with a 3-day lookback + partition predicate",
+        detail: "Prunes the target scan to 3 days (~6 GB) while safely capturing late updates and refunds.",
+      },
+      {
+        id: "c",
+        label: "Append-only insert with WHERE created_at > MAX(created_at)",
+        detail: "Creates duplicate rows when an existing order's status updates from pending to refunded.",
+      },
+      {
+        id: "d",
+        label: "Run the full-refresh only on Sundays",
+        detail: "Leaves dashboards stale for 6 days of the week.",
+      },
+    ],
+    correctOptionId: "b",
+    explanation: "Incremental MERGE with a 3-day lookback and an incremental_predicates partition filter cuts scan volume by 99%+ while staying idempotent for late updates.",
+    beforeMetrics: [
+      { label: "Bytes Scanned", value: "8.0 TB / night", tone: "bad" },
+      { label: "Runtime", value: "42 min", tone: "bad" },
+      { label: "Monthly Cost", value: "$1,200", tone: "bad" },
+      { label: "Late Updates", value: "Handled", tone: "good" },
+    ],
+    beforeNodes: [
+      { id: "src", label: "8 TB Orders", sublabel: "Full history", kind: "storage", x: 20, y: 50, status: "error" },
+      { id: "dbt", label: "dbt Full Refresh", sublabel: "Rebuilds 100%", kind: "worker", x: 54, y: 50, status: "warning", badge: "$40/run" },
+      { id: "tgt", label: "orders_enriched", sublabel: "8 TB", kind: "database", x: 85, y: 50, status: "idle" },
+    ],
+    beforeEdges: [
+      { id: "e1", from: "src", to: "dbt", label: "8 TB scan", active: true, variant: "bottleneck", packets: 4 },
+      { id: "e2", from: "dbt", to: "tgt", label: "Replace table", active: true, variant: "bottleneck", packets: 4 },
+    ],
+    afterMetrics: [
+      { label: "Bytes Scanned", value: "6 GB / night", tone: "good" },
+      { label: "Runtime", value: "48 sec", tone: "good" },
+      { label: "Monthly Cost", value: "$38 (-97%)", tone: "good" },
+      { label: "Late Updates", value: "3-day safe", tone: "good" },
+    ],
+    afterNodes: [
+      { id: "src", label: "Last 3 Days", sublabel: "6 GB pruned", kind: "storage", x: 20, y: 50, status: "success" },
+      { id: "dbt", label: "dbt MERGE", sublabel: "Partition pruned", kind: "worker", x: 54, y: 50, status: "success", badge: "-97% Cost" },
+      { id: "tgt", label: "orders_enriched", sublabel: "3 partitions touched", kind: "database", x: 85, y: 50, status: "success" },
+    ],
+    afterEdges: [
+      { id: "e1", from: "src", to: "dbt", label: "6 GB", active: true, variant: "fast", packets: 2 },
+      { id: "e2", from: "dbt", to: "tgt", label: "Idempotent MERGE", active: true, variant: "fast", packets: 2 },
+    ],
+  },
+  {
+    id: "pq-small-files",
+    title: "180,000 Tiny Parquet Files Slowing Trino to a Crawl",
+    moduleTitle: "01. Storage & File Formats",
+    difficulty: "Beginner",
+    durationMin: 3,
+    scenario: "A streaming writer flushes every 10 seconds to S3, creating 180,000 50 KB Parquet files in a single day. Queries spend 45 seconds before reading a single row.",
+    question: "What fixes the query latency without slowing down ingestion?",
+    hint: "Separate fast ingestion from file layout optimization using asynchronous compaction.",
+    relatedLessonSlug: "small-file-problem",
+    options: [
+      {
+        id: "a",
+        label: "Run asynchronous Iceberg rewrite_data_files compaction to 256 MB",
+        detail: "Combines 50 KB files into 256 MB Parquet files in the background without blocking writers.",
+      },
+      {
+        id: "b",
+        label: "Switch from Parquet to uncompressed CSV",
+        detail: "CSV still suffers from 180,000 S3 LIST/GET calls AND loses column projection.",
+      },
+      {
+        id: "c",
+        label: "Add 100 more Trino worker nodes",
+        detail: "Metadata planning and S3 LIST still bottleneck the coordinator.",
+      },
+      {
+        id: "d",
+        label: "Partition the table by second",
+        detail: "Creates 86,400 folders per day, making S3 LIST even worse.",
+      },
+    ],
+    correctOptionId: "a",
+    explanation: "Async Iceberg compaction (bin-pack) merges thousands of tiny files into 256–512 MB files atomically via snapshot isolation, cutting S3 GET/LIST overhead by 99%+.",
+    beforeMetrics: [
+      { label: "File Count", value: "180,000", tone: "bad" },
+      { label: "Avg File Size", value: "50 KB", tone: "bad" },
+      { label: "S3 LIST/Open", value: "45.0 s", tone: "bad" },
+      { label: "Query Time", value: "48.2 s", tone: "bad" },
+    ],
+    beforeNodes: [
+      { id: "s3", label: "180k Tiny Files", sublabel: "50 KB each", kind: "storage", x: 22, y: 50, status: "error", badge: "Small Files" },
+      { id: "trino", label: "Trino Coordinator", sublabel: "LIST + Footer storm", kind: "worker", x: 58, y: 50, status: "error" },
+      { id: "ui", label: "Dashboard", sublabel: "48s timeout", kind: "client", x: 88, y: 50, status: "error" },
+    ],
+    beforeEdges: [
+      { id: "e1", from: "s3", to: "trino", label: "180k GETs", active: true, variant: "bottleneck", packets: 4 },
+      { id: "e2", from: "trino", to: "ui", active: false },
+    ],
+    afterMetrics: [
+      { label: "File Count", value: "36", tone: "good" },
+      { label: "Avg File Size", value: "256 MB", tone: "good" },
+      { label: "S3 LIST/Open", value: "0.1 s", tone: "good" },
+      { label: "Query Time", value: "1.2 s (40x)", tone: "good" },
+    ],
+    afterNodes: [
+      { id: "s3", label: "36 Iceberg Files", sublabel: "256 MB each", kind: "storage", x: 22, y: 50, status: "success", badge: "Compacted" },
+      { id: "trino", label: "Trino Engine", sublabel: "36 Range GETs", kind: "worker", x: 58, y: 50, status: "success" },
+      { id: "ui", label: "Dashboard", sublabel: "1.2s fast", kind: "client", x: 88, y: 50, status: "success" },
+    ],
+    afterEdges: [
+      { id: "e1", from: "s3", to: "trino", label: "36 files", active: true, variant: "fast", packets: 2 },
+      { id: "e2", from: "trino", to: "ui", label: "1.2s", active: true, variant: "fast", packets: 2 },
+    ],
+  },
 ];
 
 export const BLUEPRINTS: Blueprint[] = [
@@ -702,7 +897,51 @@ export const BLUEPRINTS: Blueprint[] = [
       { decision: "Separate BI and ETL virtual warehouses", why: "Prevents heavy nightly ETL from queuing interactive analyst dashboards." },
       { decision: "60s auto-suspend with warm result cache", why: "Eliminates 70% idle burn while metadata/result caches stay intact." },
     ],
+    costEstimate: "~$19.5k/mo (down from $52k/mo)",
+    failureMode: "Warehouse auto-suspend too aggressive (5s) → cold cache misses; keep 60–120s for BI.",
     relatedLessonSlug: "finops-cutting-warehouse-costs",
+  },
+  {
+    id: "bp-cdc-lakehouse",
+    title: "Zero-Impact Postgres CDC to Iceberg Lakehouse",
+    subtitle: "Replicating transactional tables in < 30s without running SELECT queries on prod DB",
+    scale: "15,000 row changes / sec",
+    latencyTarget: "< 30s end-to-end",
+    stack: ["PostgreSQL WAL", "Debezium", "Kafka", "Iceberg MoR", "Spark"],
+    flow: [
+      "Debezium reads PostgreSQL logical replication slot (pgoutput) with zero SQL load",
+      "Changes publish to per-table Kafka topics with Avro + Schema Registry",
+      "Spark Micro-batch writes Merge-on-Read delete files into Iceberg Bronze",
+      "Hourly Iceberg compaction merges delete files for fast Trino/DuckDB reads",
+    ],
+    tradeoffs: [
+      { decision: "Merge-on-Read (MoR) over Copy-on-Write (CoW)", why: "Avoids rewriting 256 MB Parquet files on every 10-second CDC micro-batch." },
+      { decision: "Debezium heartbeat table", why: "Prevents pg_wal disk exhaustion when low-traffic tables have no changes." },
+    ],
+    costEstimate: "~$1,400/mo (3 Kafka brokers + 2 Spark workers + S3)",
+    failureMode: "Stalled Debezium connector holds pg_wal until prod disk hits 100%; monitor replication slot lag & set max_slot_wal_keep_size.",
+    relatedLessonSlug: "change-data-capture",
+  },
+  {
+    id: "bp-streaming-telemetry",
+    title: "High-Throughput ClickHouse Telemetry Pipeline",
+    subtitle: "Ingesting 500k logs/metrics per second with sub-second Grafana dashboards",
+    scale: "500,000 events / sec (~43B / day)",
+    latencyTarget: "< 2s ingest-to-query",
+    stack: ["Kafka", "Flink Stateless Filter", "ClickHouse", "S3 Cold Tier"],
+    flow: [
+      "App services emit protobuf telemetry to 64-partition Kafka topic",
+      "Flink enriches, drops PII, and batches 50k-row blocks into ClickHouse",
+      "ClickHouse MergeTree sorts by (service, status, timestamp) for 10x compression",
+      "TTL policy moves partitions > 14 days from NVMe to S3 cold storage",
+    ],
+    tradeoffs: [
+      { decision: "Batch 50k rows per INSERT instead of 1-row inserts", why: "ClickHouse MergeTree creates a part per INSERT; tiny inserts trigger 'Too many parts' errors." },
+      { decision: "NVMe hot tier + S3 cold tier via TTL", why: "Keeps recent 14 days sub-second while storing 1 year of logs at $23/TB." },
+    ],
+    costEstimate: "~$4,800/mo (3 ClickHouse NVMe nodes + Kafka)",
+    failureMode: "Hot partition key (single noisy tenant) saturates 1 Kafka partition; use random/round-robin partitioning for stateless logs.",
+    relatedLessonSlug: "partitions-and-consumer-lag",
   },
 ];
 
@@ -767,6 +1006,51 @@ export const CHEATSHEETS: Cheatsheet[] = [
     formulas: [
       { label: "Daily Volume", value: "events/sec × 86,400 × avg_bytes = daily raw bytes" },
       { label: "Kafka Partitions", value: "target_throughput / single_partition_throughput (usually 10–30 MB/s)" },
+    ],
+  },
+  {
+    id: "cs-streaming",
+    title: "Streaming, Kafka & Watermarks",
+    category: "Streaming",
+    summary: "Delivery guarantees, partition sizing, and late-data handling in Kafka & Flink.",
+    columns: ["Concept", "Guarantee / Rule", "Production Setting"],
+    rows: [
+      ["Producer Durability", "No lost acked messages", "acks=all, min.insync.replicas=2, enable.idempotence=true"],
+      ["Consumer Rebalancing", "Avoid stop-the-world pauses", "CooperativeStickyAssignor"],
+      ["Watermarks", "Track event-time progress", "WATERMARK FOR ts AS ts - INTERVAL '5' MINUTES"],
+      ["Poison Pill Handling", "Never crash-loop the consumer", "Dead Letter Queue (DLQ) + Circuit Breaker (>5% error rate)"],
+    ],
+    formulas: [
+      { label: "Consumer Parallelism Limit", value: "Max active consumers in a group = number of topic partitions" },
+      { label: "RocksDB State Bound", value: "Window state TTL ≈ window_size + allowed_lateness" },
+    ],
+    snippets: [
+      {
+        label: "Flink SQL Bounded Watermark",
+        code: "CREATE TABLE events (\n  order_id STRING,\n  event_ts TIMESTAMP(3),\n  WATERMARK FOR event_ts AS event_ts - INTERVAL '5' MINUTE\n) WITH ('connector' = 'kafka');",
+      },
+    ],
+  },
+  {
+    id: "cs-orchestration",
+    title: "Orchestration, dbt & Data Quality",
+    category: "Orchestration",
+    summary: "Idempotent backfills, incremental merges, and schema contracts.",
+    columns: ["Pattern", "Why It Matters", "Implementation"],
+    rows: [
+      ["Logical Date (ds)", "Safe parallel backfills", "Filter WHERE dt = '{{ ds }}' instead of NOW()"],
+      ["Partition-Pruned MERGE", "95%+ lower warehouse scan cost", "dbt incremental_predicates + 3-day lookback"],
+      ["SCD Type 2", "Point-in-time historical truth", "Half-open [valid_from, valid_to) intervals"],
+      ["Schema Contracts", "Stop P0 downstream breaks", "CI Schema Registry check (BACKWARD_TRANSITIVE)"],
+    ],
+    formulas: [
+      { label: "Incremental Scan Ratio", value: "lookback_days / total_history_days (e.g., 3 / 1095 = 0.27%)" },
+    ],
+    snippets: [
+      {
+        label: "dbt Incremental Config",
+        code: "{{ config(\n  materialized='incremental',\n  unique_key='order_id',\n  incremental_strategy='merge',\n  incremental_predicates=[\"DBT_INTERNAL_DEST.order_date >= DATEADD(day, -3, CURRENT_DATE)\"]\n) }}",
+      },
     ],
   },
 ];

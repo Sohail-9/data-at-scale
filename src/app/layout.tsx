@@ -31,7 +31,8 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "DataScale | Interactive Visual Data Engineering",
+  metadataBase: new URL("https://data-at-scale-dun.vercel.app"),
+  title: "Data at Scale | Interactive Visual Data Engineering",
   description:
     "Learn 26 core data engineering concepts across 6 modules through step-by-step animated diagrams: Parquet, Spark shuffles, CDC, Iceberg, dbt, and real-time pipelines.",
   keywords: [
@@ -43,6 +44,22 @@ export const metadata: Metadata = {
     "kafka cdc",
     "dbt incremental",
   ],
+  openGraph: {
+    title: "Data at Scale | Interactive Visual Data Engineering",
+    description:
+      "26 interactive data engineering lessons, production blueprints, cheatsheets, and scenario practice.",
+    url: "https://data-at-scale-dun.vercel.app",
+    siteName: "Data at Scale",
+    images: [{ url: "/og.jpg", width: 1200, height: 675, alt: "Data at Scale" }],
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Data at Scale | Interactive Visual Data Engineering",
+    description:
+      "26 interactive data engineering lessons, production blueprints, cheatsheets, and scenario practice.",
+    images: ["/og.jpg"],
+  },
 };
 
 export default function RootLayout({

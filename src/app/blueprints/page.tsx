@@ -85,6 +85,27 @@ export default function BlueprintsPage() {
                   </div>
                 ))}
               </div>
+
+              {(bp.costEstimate || bp.failureMode) && (
+                <div className="mt-4 grid grid-cols-1 gap-2.5">
+                  {bp.costEstimate && (
+                    <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 px-3.5 py-2.5 text-xs">
+                      <span className="font-mono font-bold text-emerald-800 uppercase text-[10px] tracking-wider">
+                        Est. Cost:{" "}
+                      </span>
+                      <span className="text-emerald-950 font-medium">{bp.costEstimate}</span>
+                    </div>
+                  )}
+                  {bp.failureMode && (
+                    <div className="rounded-xl bg-rose-50/70 border border-rose-200/80 px-3.5 py-2.5 text-xs">
+                      <span className="font-mono font-bold text-rose-800 uppercase text-[10px] tracking-wider">
+                        Failure Runbook:{" "}
+                      </span>
+                      <span className="text-rose-950">{bp.failureMode}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="mt-6 pt-4 border-t border-[#4a4263]/10 flex justify-end">

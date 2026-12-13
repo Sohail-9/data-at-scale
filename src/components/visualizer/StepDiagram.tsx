@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Maximize2, Minimize2 } from "lucide-react";
+import { Maximize2, Minimize2, X } from "lucide-react";
 import type { DiagramEdge, DiagramNode, NodeKind, NodeStatus } from "@/types/curriculum";
 
 interface StepDiagramProps {
@@ -466,7 +466,9 @@ function parsePct(badge?: string): number | null {
 
 export default function StepDiagram({ nodes, edges, stepKey }: StepDiagramProps) {
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const selectedNode = selectedNodeId ? nodeMap.get(selectedNodeId) ?? null : null;
 
   return (
     <div
@@ -601,7 +603,25 @@ export default function StepDiagram({ nodes, edges, stepKey }: StepDiagramProps)
           const pct = parsePct(node.badge);
 
           return (
-            <g key={node.id} transform={`translate(${cx}, ${cy})`}>
+            <g
+              key={node.id}
+              transform={`translate(${cx}, ${cy})`}
+              onClick={() =>
+                setSelectedNodeId((prev) => (prev === node.id ? null : node.id))
+              }
+              className="cursor-pointer"
+            >
+              {selectedNodeId === node.id && (
+                <circle
+                  cx="0"
+                  cy="4"
+                  r="50"
+                  fill="none"
+                  stroke="#7c3aed"
+                  strokeWidth="2.5"
+                  strokeDasharray="6 4"
+                />
+              )}
               {/* Top Gauge / Status Pill */}
               {node.badge && (
                 <g transform="translate(0, -54)">
@@ -765,6 +785,40 @@ export default function StepDiagram({ nodes, edges, stepKey }: StepDiagramProps)
           );
         })}
       </svg>
+
+      {/* Node Inspector Popover */}
+      {selectedNode && (
+        <div className="clay-card absolute bottom-3 right-3 z-30 w-64 p-3.5 text-xs">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[#5b21b6] font-bold">
+                {selectedNode.kind} · {selectedNode.status ?? "idle"}
+              </div>
+              <div className="font-bold text-sm text-[#241e38] mt-0.5">
+                {selectedNode.label}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedNodeId(null)}
+              className="p-1 rounded-lg text-[#6a608a] hover:bg-[#ebe6f7] cursor-pointer"
+              title="Close inspector"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {selectedNode.sublabel && (
+            <p className="text-[11px] font-mono text-[#4a4263] mt-1">
+              {selectedNode.sublabel}
+            </p>
+          )}
+          {selectedNode.badge && (
+            <span className="inline-block mt-2 clay-pill px-2.5 py-0.5 bg-[#ede9fe] text-[#5b21b6] text-[10px] font-mono font-bold">
+              {selectedNode.badge}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,12 +1,15 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
   CheckCircle2,
   Clock,
+  Lightbulb,
   RotateCcw,
   Wrench,
   XCircle,
@@ -20,6 +23,7 @@ export default function PracticePage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selectedByQ, setSelectedByQ] = useState<Record<string, string>>({});
   const [solvedIds, setSolvedIds] = useState<string[]>([]);
+  const [showHint, setShowHint] = useState(false);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -271,7 +275,25 @@ export default function PracticePage() {
               </div>
             )}
 
-            <div className="pt-2 flex items-center justify-between gap-2.5">
+            {activeQ.hint && !isFixed && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowHint((h) => !h)}
+                  className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[#5b21b6] hover:underline cursor-pointer"
+                >
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  {showHint ? "Hide hint" : "Need a hint?"}
+                </button>
+                {showHint && (
+                  <div className="mt-2 rounded-2xl bg-[#f5f3ff] border border-[#ddd6fe] p-3 text-xs text-[#3b0764] leading-relaxed">
+                    {activeQ.hint}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-2.5">
               {isAnswered ? (
                 <button
                   type="button"
@@ -287,16 +309,30 @@ export default function PracticePage() {
                 </span>
               )}
 
-              {nextQ && (
-                <button
-                  type="button"
-                  onClick={() => setActiveId(nextQ.id)}
-                  className="clay-btn-mint inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold cursor-pointer"
-                >
-                  Next exercise
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {activeQ.relatedLessonSlug && (
+                  <Link
+                    href={`/lesson/${activeQ.relatedLessonSlug}`}
+                    className="clay-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#241e38]"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[#5b21b6]" />
+                    Review Lesson
+                  </Link>
+                )}
+                {nextQ && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHint(false);
+                      setActiveId(nextQ.id);
+                    }}
+                    className="clay-btn-mint inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold cursor-pointer"
+                  >
+                    Next exercise
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

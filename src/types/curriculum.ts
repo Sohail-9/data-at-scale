@@ -130,6 +130,8 @@ export interface PracticeQuestion {
   }[];
   correctOptionId: string;
   explanation: string;
+  hint?: string;
+  relatedLessonSlug?: string;
   beforeNodes: DiagramNode[];
   beforeEdges: DiagramEdge[];
   beforeMetrics: StepMetric[];
@@ -147,6 +149,8 @@ export interface Blueprint {
   stack: string[];
   flow: string[];
   tradeoffs: { decision: string; why: string }[];
+  costEstimate?: string;
+  failureMode?: string;
   relatedLessonSlug: string;
 }
 
@@ -158,5 +162,6 @@ export interface Cheatsheet {
   columns: string[];
   rows: string[][];
   formulas?: { label: string; value: string }[];
+  snippets?: { label: string; code: string }[];
 }
 
