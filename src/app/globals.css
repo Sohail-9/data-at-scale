@@ -506,22 +506,61 @@ html[data-theme="dark"] body {
 html[data-theme="dark"] .clay-card,
 html[data-theme="dark"] .clay-panel {
   background: linear-gradient(145deg, #1d192b, #171423) !important;
-  border-color: rgba(167, 139, 250, 0.18) !important;
-  box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.55) !important;
+  border-color: rgba(167, 139, 250, 0.2) !important;
+  box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.6) !important;
   color: #e9e4f5;
 }
 
 html[data-theme="dark"] .clay-btn {
   background: linear-gradient(145deg, #252038, #1d192b) !important;
-  border-color: rgba(167, 139, 250, 0.22) !important;
-  color: #e9e4f5 !important;
+  border-color: rgba(167, 139, 250, 0.25) !important;
+  color: #f3effd !important;
   box-shadow: 0 8px 16px -6px rgba(0, 0, 0, 0.5) !important;
 }
 
+html[data-theme="dark"] .clay-btn-mint {
+  color: #0b3b24 !important;
+}
+
+/* Darken light inner boxes (compare cards, callouts, tables, flow boxes) */
+html[data-theme="dark"] [class*="bg-white"],
+html[data-theme="dark"] [class*="bg-zinc-50"],
+html[data-theme="dark"] [class*="bg-zinc-100"],
+html[data-theme="dark"] [class*="bg-[#f8fafc]"] {
+  background-color: rgba(34, 29, 52, 0.85) !important;
+  border-color: rgba(167, 139, 250, 0.2) !important;
+}
+
+html[data-theme="dark"] [class*="bg-[#f5f3ff]"],
+html[data-theme="dark"] [class*="bg-[#f3e8ff]"],
+html[data-theme="dark"] [class*="bg-violet-50"] {
+  background-color: rgba(109, 40, 217, 0.18) !important;
+  border-color: rgba(167, 139, 250, 0.3) !important;
+}
+
+html[data-theme="dark"] [class*="bg-[#fff1f2]"],
+html[data-theme="dark"] [class*="bg-rose-50"] {
+  background-color: rgba(190, 18, 60, 0.18) !important;
+  border-color: rgba(251, 113, 133, 0.3) !important;
+}
+
+html[data-theme="dark"] [class*="bg-[#ecfeff]"] {
+  background-color: rgba(14, 116, 144, 0.2) !important;
+  border-color: rgba(103, 232, 249, 0.28) !important;
+}
+
+html[data-theme="dark"] [class*="bg-[#ecfdf5]"],
+html[data-theme="dark"] [class*="bg-emerald-50"] {
+  background-color: rgba(5, 150, 105, 0.18) !important;
+  border-color: rgba(52, 211, 153, 0.28) !important;
+}
+
+/* Ensure all text inside dark surfaces has high contrast */
 html[data-theme="dark"] .text-\[\#241e38\],
 html[data-theme="dark"] .text-\[\#1e1b18\],
 html[data-theme="dark"] .text-zinc-950,
-html[data-theme="dark"] .text-zinc-900 {
+html[data-theme="dark"] .text-zinc-900,
+html[data-theme="dark"] .text-zinc-800 {
   color: #f3effd !important;
 }
 
@@ -529,9 +568,56 @@ html[data-theme="dark"] .text-\[\#4a4263\],
 html[data-theme="dark"] .text-\[\#595075\],
 html[data-theme="dark"] .text-\[\#3b3355\],
 html[data-theme="dark"] .text-\[\#6a608a\],
+html[data-theme="dark"] .text-\[\#334155\],
 html[data-theme="dark"] .text-zinc-700,
-html[data-theme="dark"] .text-zinc-600 {
-  color: #b5add1 !important;
+html[data-theme="dark"] .text-zinc-600,
+html[data-theme="dark"] .text-zinc-500 {
+  color: #c4bddb !important;
+}
+
+html[data-theme="dark"] .text-\[\#5b21b6\],
+html[data-theme="dark"] .text-\[\#3b0764\],
+html[data-theme="dark"] .text-violet-700,
+html[data-theme="dark"] .text-violet-600 {
+  color: #c4b5fd !important;
+}
+
+html[data-theme="dark"] .text-\[\#9f1239\],
+html[data-theme="dark"] .text-\[\#881337\],
+html[data-theme="dark"] .text-rose-800,
+html[data-theme="dark"] .text-rose-950 {
+  color: #fda4af !important;
+}
+
+html[data-theme="dark"] .text-\[\#0e7490\],
+html[data-theme="dark"] .text-\[\#164e63\] {
+  color: #67e8f9 !important;
+}
+
+html[data-theme="dark"] .text-\[\#065f46\],
+html[data-theme="dark"] .text-\[\#064e3b\],
+html[data-theme="dark"] .text-emerald-800,
+html[data-theme="dark"] .text-emerald-950,
+html[data-theme="dark"] .text-emerald-700 {
+  color: #6ee7b7 !important;
+}
+
+/* Keep pastel clay-pills & metric tone cards readable in dark mode */
+html[data-theme="dark"] .clay-pill.text-\[\#134e32\],
+html[data-theme="dark"] .clay-card.text-\[\#134e32\] {
+  color: #064e3b !important;
+}
+html[data-theme="dark"] .clay-pill.text-\[\#78350f\],
+html[data-theme="dark"] .clay-pill.text-\[\#92400e\],
+html[data-theme="dark"] .clay-card.text-\[\#92400e\] {
+  color: #78350f !important;
+}
+html[data-theme="dark"] .clay-pill.text-\[\#9f1239\],
+html[data-theme="dark"] .clay-card.text-\[\#9f1239\] {
+  color: #881337 !important;
+}
+html[data-theme="dark"] .clay-pill.text-\[\#5b21b6\] {
+  color: #4c1d95 !important;
 }
 
 /* ─── Reduced motion ─────────────────────────────────────────*/
