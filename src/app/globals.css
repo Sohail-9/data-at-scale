@@ -32,7 +32,7 @@ html, body {
   padding: 0;
   width: 100%;
   height: 100%;
-  background-color: #f2effa;
+  background-color: #f4f1ea;
   color: var(--text-main);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
@@ -77,97 +77,72 @@ h1, h2, h3, h4, h5, h6 {
 .animate-dash-flow      { animation: dashFlow 1s linear infinite; }
 .animate-dash-flow-slow { animation: dashFlow 1.8s linear infinite; }
 
-/* ─── Claymorphism Design System ─────────────────────────────*/
+/* ─── Paper & Ink Design System ──────────────────────────────*/
 .clay-card {
-  background: linear-gradient(145deg, #ffffff, #f6f3fd);
-  border: 1.5px solid rgba(255, 255, 255, 0.9);
-  border-radius: 24px;
-  box-shadow:
-    0 14px 30px -10px rgba(76, 56, 130, 0.14),
-    0 4px 10px -2px rgba(76, 56, 130, 0.06),
-    inset 0 4px 10px rgba(255, 255, 255, 0.95),
-    inset 0 -6px 14px rgba(139, 92, 246, 0.08);
+  background: #fbf9f4;
+  border: 1px solid #dad3c6;
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(30, 27, 46, 0.04);
 }
 
 .clay-panel {
-  background: linear-gradient(145deg, #eee9fa, #e5dff5);
-  border: 1.5px solid rgba(255, 255, 255, 0.75);
-  border-radius: 24px;
-  box-shadow:
-    0 12px 26px -10px rgba(76, 56, 130, 0.12),
-    inset 0 3px 8px rgba(255, 255, 255, 0.85),
-    inset 0 -5px 12px rgba(124, 58, 237, 0.08);
+  background: #f7f4ec;
+  border: 1px solid #dad3c6;
+  border-radius: 10px;
 }
 
 .clay-btn {
-  background: linear-gradient(145deg, #ffffff, #f0ecf9);
-  border: 1.5px solid rgba(255, 255, 255, 0.9);
-  border-radius: 16px;
-  box-shadow:
-    0 6px 14px -4px rgba(76, 56, 130, 0.15),
-    inset 0 3px 6px rgba(255, 255, 255, 0.95),
-    inset 0 -4px 8px rgba(124, 58, 237, 0.09);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  background: #ffffff;
+  border: 1px solid #1e1b2e;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 #1e1b2e;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
 }
 
 .clay-btn:hover {
+  background: #faf8f4;
   transform: translateY(-1px);
-  box-shadow:
-    0 10px 18px -5px rgba(76, 56, 130, 0.18),
-    inset 0 3px 6px rgba(255, 255, 255, 1),
-    inset 0 -4px 8px rgba(124, 58, 237, 0.10);
+  box-shadow: 0 3px 0 #1e1b2e;
 }
 
 .clay-btn:active {
   transform: translateY(1px);
-  box-shadow:
-    0 3px 8px -2px rgba(76, 56, 130, 0.14),
-    inset 0 2px 5px rgba(124, 58, 237, 0.12);
+  box-shadow: 0 1px 0 #1e1b2e;
 }
 
 .clay-btn-mint {
-  background: linear-gradient(145deg, #c7f0d8, #9ee0bb);
-  border: 1.5px solid rgba(255, 255, 255, 0.85);
-  border-radius: 16px;
+  background: #c2ebd0;
+  border: 1px solid #1e1b2e;
+  border-radius: 8px;
   color: #134e32;
-  box-shadow:
-    0 8px 18px -5px rgba(16, 120, 72, 0.25),
-    inset 0 3px 8px rgba(255, 255, 255, 0.85),
-    inset 0 -5px 10px rgba(16, 120, 72, 0.18);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: 0 2px 0 #1e1b2e;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
 }
 
 .clay-btn-mint:hover {
+  background: #b2e4c3;
   transform: translateY(-1px);
-  box-shadow:
-    0 11px 22px -6px rgba(16, 120, 72, 0.30),
-    inset 0 3px 8px rgba(255, 255, 255, 0.92),
-    inset 0 -5px 10px rgba(16, 120, 72, 0.20);
+  box-shadow: 0 3px 0 #1e1b2e;
 }
 
 .clay-btn-mint:active {
   transform: translateY(1px);
+  box-shadow: 0 1px 0 #1e1b2e;
 }
 
 .clay-btn-violet {
-  background: linear-gradient(145deg, #9d7af7, #7c52eb);
-  border: 1.5px solid rgba(255, 255, 255, 0.45);
-  border-radius: 16px;
+  background: #7c3aed;
+  border: 1px solid #1e1b2e;
+  border-radius: 8px;
   color: #ffffff;
-  box-shadow:
-    0 10px 20px -6px rgba(109, 40, 217, 0.38),
-    inset 0 3px 7px rgba(255, 255, 255, 0.45),
-    inset 0 -5px 10px rgba(46, 16, 101, 0.28);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: 0 2px 0 #1e1b2e;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 
 .clay-pill {
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  box-shadow:
-    0 4px 10px -3px rgba(76, 56, 130, 0.12),
-    inset 0 2px 4px rgba(255, 255, 255, 0.9),
-    inset 0 -2px 5px rgba(76, 56, 130, 0.08);
+  border: 1px solid #1e1b2e;
+  box-shadow: 0 1.5px 0 rgba(30, 27, 46, 0.25);
 }
 
 /* ─── Reduced motion ─────────────────────────────────────────*/

@@ -142,6 +142,49 @@ export interface PracticeQuestion {
   afterMetrics: StepMetric[];
 }
 
+export interface SpotWeakPointExercise {
+  id: string;
+  title: string;
+  moduleTitle: string;
+  difficulty: Difficulty;
+  durationMin: number;
+  scenario: string;
+  prompt: string;
+  weakNodeIds: string[];
+  explanation: string;
+  nodes: DiagramNode[];
+  edges: DiagramEdge[];
+  metrics: StepMetric[];
+}
+
+export interface MathExercise {
+  id: string;
+  title: string;
+  moduleTitle: string;
+  difficulty: Difficulty;
+  durationMin: number;
+  summary: string;
+  kind: "parquet-sizing" | "kafka-partitions" | "warehouse-scan";
+}
+
+export interface QuickCheckQuestion {
+  id: string;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  reason: string;
+}
+
+export interface QuickCheckExercise {
+  id: string;
+  title: string;
+  moduleTitle: string;
+  difficulty: Difficulty;
+  durationMin: number;
+  summary: string;
+  questions: QuickCheckQuestion[];
+}
+
 export interface BlueprintStage {
   label: string;
   scale: string;
@@ -166,14 +209,40 @@ export interface Blueprint {
   relatedLessonSlug: string;
 }
 
+export interface CheatsheetCardItem {
+  title: string;
+  table?: { headers: string[]; rows: string[][] };
+  bullets?: string[];
+  orderedSteps?: string[];
+  callout?: { tone: "tip" | "warn"; text: string };
+  seeSteps?: { label: string; href: string }[];
+}
+
+export interface CheatsheetSection {
+  lessonTitle: string;
+  lessonSlug?: string;
+  cards: CheatsheetCardItem[];
+}
+
 export interface Cheatsheet {
   id: string;
   title: string;
   category: string;
+  group?: "module" | "course";
+  badgeLabel?: string;
+  metaText?: string;
   summary: string;
   columns: string[];
   rows: string[][];
+  gotcha?: string;
+  relatedLessonSlug?: string;
   formulas?: { label: string; value: string }[];
   snippets?: { label: string; code: string }[];
+  progression?: {
+    title: string;
+    subtitle: string;
+    steps: { num: string; title: string; detail: string }[];
+  };
+  sections?: CheatsheetSection[];
 }
 

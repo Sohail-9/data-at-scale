@@ -71,12 +71,12 @@ export default function RootLayout({
     <html lang="en" className="scroll-smooth" suppressHydrationWarning>
       <body
         suppressHydrationWarning
-        className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} ${instrumentSerif.variable} antialiased min-h-screen bg-[#f2effa] text-[#241e38] font-sans`}
+        className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} ${instrumentSerif.variable} antialiased min-h-screen bg-[#f4f1ea] text-[#241e38] font-sans`}
       >
         <PlatformNavbar />
-        <main className="min-h-[calc(100vh-3.5rem)]">{children}</main>
-        <footer className="mt-10 pb-6 px-4 sm:px-6 lg:px-8">
-          <div className="clay-panel w-full px-6 py-4 flex items-center justify-center sm:justify-start text-xs text-[#595075]">
+        <main className="min-h-[calc(100vh-7rem)]">{children}</main>
+        <footer className="mt-4 pb-4 px-4 sm:px-6 lg:px-8">
+          <div className="clay-panel w-full px-5 py-2.5 flex items-center justify-center sm:justify-start text-[11px] text-[#595075]">
             <div>
               <span className="font-bold text-[#241e38]">DataScale</span> — Visual Data
               Engineering (6 Modules · 26 Interactive Lessons)

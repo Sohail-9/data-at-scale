@@ -40,11 +40,11 @@ export default function PlatformNavbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 px-4 sm:px-6 lg:px-8 pt-3 pb-1">
-        <div className="clay-card w-full px-4 sm:px-5 h-14 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-40 w-full bg-[#fbf9f4]/95 backdrop-blur-md border-b border-[#dad3c6]">
+        <div className="w-full px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-4">
           {/* Brand */}
           <Link href="/" className="flex items-center gap-2.5 shrink-0">
-            <div className="clay-btn-mint w-9 h-9 rounded-2xl flex items-center justify-center">
+            <div className="clay-btn-mint w-9 h-9 rounded-lg flex items-center justify-center">
               <Database className="w-4 h-4" />
             </div>
             <div>
@@ -68,7 +68,7 @@ export default function PlatformNavbar() {
                   className={`px-4 py-1.5 text-xs font-bold transition-all ${
                     active
                       ? "clay-btn-mint"
-                      : "rounded-2xl text-[#595075] hover:text-[#241e38] hover:bg-white/60"
+                      : "rounded-lg text-[#595075] hover:text-[#241e38] hover:bg-white/60"
                   }`}
                 >
                   {item.label}
@@ -102,7 +102,7 @@ export default function PlatformNavbar() {
         </div>
 
         {/* Mobile Nav */}
-        <div className="md:hidden mt-2 clay-panel px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
+        <div className="md:hidden px-4 py-2 border-t border-[#ebe6f7] flex items-center gap-1.5 overflow-x-auto bg-[#f7f4fd]">
           {NAV_ITEMS.map((item) => {
             const active = isActive(item.href);
             return (

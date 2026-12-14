@@ -1,6 +1,123 @@
-import type { Blueprint, Cheatsheet, PracticeQuestion } from "@/types/curriculum";
+import type {
+  Blueprint,
+  Cheatsheet,
+  MathExercise,
+  PracticeQuestion,
+  QuickCheckExercise,
+  SpotWeakPointExercise,
+} from "@/types/curriculum";
 
 export const PRACTICE_QUESTIONS: PracticeQuestion[] = [
+  {
+    id: "pq-bank-double-charge",
+    title: "Double-Posted $2,500 Wire Transfer During Kafka Retry",
+    moduleTitle: "03. Streaming & Ingestion",
+    difficulty: "Intermediate",
+    durationMin: 4,
+    scenario: "A payment consumer crashes right after writing a $2,500 wire transfer to the bank's analytics ledger, before committing its Kafka offset. On restart, it re-reads the event and posts the $2,500 debit a second time.",
+    question: "How do you guarantee a retried payment event never double-posts to the financial ledger?",
+    hint: "At-least-once delivery is normal in Kafka; make the sink write idempotent using a deterministic transaction_id key.",
+    relatedLessonSlug: "idempotency-exactly-once",
+    options: [
+      {
+        id: "a",
+        label: "Commit the Kafka offset BEFORE writing to the ledger",
+        detail: "Prevents duplicates, but if the consumer crashes after commit and before writing, the $2,500 transfer is silently lost.",
+        outcome: {
+          badge: "SILENT DATA LOSS",
+          metrics: [
+            { label: "Duplicates", value: "0", tone: "good" },
+            { label: "Lost Transfers", value: "$2,500 Missing!", tone: "bad" },
+            { label: "Audit Trail", value: "Broken", tone: "bad" },
+            { label: "Compliance", value: "Failed", tone: "bad" },
+          ],
+          nodes: [
+            { id: "k", label: "Kafka Payments", sublabel: "Offset committed", kind: "queue", x: 20, y: 50, status: "warning" },
+            { id: "con", label: "Payment Worker", sublabel: "Crashed pre-write!", kind: "worker", x: 54, y: 50, status: "error", badge: "Data Lost" },
+            { id: "db", label: "Bank Ledger", sublabel: "Missing $2,500", kind: "database", x: 86, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "k", to: "con", label: "Lost on crash", active: true, variant: "error", packets: 2 }],
+        },
+      },
+      {
+        id: "b",
+        label: "Idempotent MERGE / UPSERT keyed by immutable tx_id + Transactional Outbox",
+        detail: "Re-processing the same tx_id is a no-op in the ledger, ensuring zero duplicates and zero lost transfers.",
+      },
+      {
+        id: "c",
+        label: "Disable Kafka consumer retries completely",
+        detail: "Any transient network blip drops real customer wire transfers permanently.",
+        outcome: {
+          badge: "DROPPED WIRES",
+          metrics: [
+            { label: "Retries", value: "Disabled", tone: "bad" },
+            { label: "Transient Drop", value: "1.4% Wires Lost", tone: "bad" },
+            { label: "Duplicates", value: "0", tone: "good" },
+            { label: "SLA", value: "Violated", tone: "bad" },
+          ],
+          nodes: [
+            { id: "k", label: "Kafka Payments", sublabel: "Transient timeout", kind: "queue", x: 20, y: 50, status: "warning" },
+            { id: "con", label: "No-Retry Worker", sublabel: "Drops event", kind: "alert", x: 56, y: 50, status: "error", badge: "1.4% Dropped" },
+            { id: "db", label: "Bank Ledger", sublabel: "Incomplete", kind: "database", x: 86, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "k", to: "con", label: "Dropped", active: true, variant: "error", packets: 2 }],
+        },
+      },
+      {
+        id: "d",
+        label: "Deduplicate by timestamp (created_at) only",
+        detail: "Two legitimate $50 transfers in the same millisecond get falsely collapsed into one.",
+        outcome: {
+          badge: "FALSE COLLISION",
+          metrics: [
+            { label: "Collision Risk", value: "High (same ms)", tone: "bad" },
+            { label: "Valid Tx Dropped", value: "Yes", tone: "bad" },
+            { label: "Ledger Balance", value: "Off by $50s", tone: "bad" },
+            { label: "Audit", value: "Failed", tone: "bad" },
+          ],
+          nodes: [
+            { id: "k", label: "2 Valid Wires", sublabel: "Same ms timestamp", kind: "queue", x: 20, y: 50, status: "warning" },
+            { id: "con", label: "TS Dedup", sublabel: "Overwrites 2nd tx!", kind: "worker", x: 55, y: 50, status: "error", badge: "Collision" },
+            { id: "db", label: "Bank Ledger", sublabel: "Short $50", kind: "database", x: 86, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "k", to: "con", label: "Collided", active: true, variant: "error", packets: 2 }],
+        },
+      },
+    ],
+    correctOptionId: "b",
+    explanation: "Financial pipelines pair at-least-once Kafka delivery with an idempotent sink keyed on a deterministic UUID/tx_id (e.g., MERGE ON target.tx_id = src.tx_id) so retries never double-post.",
+    beforeMetrics: [
+      { label: "Delivery", value: "At-least-once", tone: "warn" },
+      { label: "Double Posts", value: "+$2,500 Duped", tone: "bad" },
+      { label: "Ledger Drift", value: "Out of Balance", tone: "bad" },
+      { label: "Audit Ready", value: "No", tone: "bad" },
+    ],
+    beforeNodes: [
+      { id: "k", label: "Kafka Payments", sublabel: "Re-delivers tx_991", kind: "queue", x: 18, y: 50, status: "warning" },
+      { id: "con", label: "Append Consumer", sublabel: "Blind INSERT", kind: "worker", x: 54, y: 50, status: "error", badge: "2x $2,500" },
+      { id: "db", label: "Bank Ledger", sublabel: "$5,000 posted!", kind: "database", x: 86, y: 50, status: "error" },
+    ],
+    beforeEdges: [
+      { id: "e1", from: "k", to: "con", label: "Retry tx_991", active: true, variant: "error", packets: 3 },
+      { id: "e2", from: "con", to: "db", label: "2nd INSERT", active: true, variant: "error", packets: 2 },
+    ],
+    afterMetrics: [
+      { label: "Delivery", value: "Effective Exact-Once", tone: "good" },
+      { label: "Double Posts", value: "0", tone: "good" },
+      { label: "Ledger Drift", value: "$0.00", tone: "good" },
+      { label: "Audit Ready", value: "100% ACID", tone: "good" },
+    ],
+    afterNodes: [
+      { id: "k", label: "Kafka Payments", sublabel: "Re-delivers tx_991", kind: "queue", x: 18, y: 50, status: "active" },
+      { id: "con", label: "Idempotent Sink", sublabel: "Key: tx_991", kind: "worker", x: 54, y: 50, status: "success", badge: "Deduped" },
+      { id: "db", label: "ACID Ledger", sublabel: "Exactly $2,500", kind: "database", x: 86, y: 50, status: "success" },
+    ],
+    afterEdges: [
+      { id: "e1", from: "k", to: "con", label: "tx_991", active: true, variant: "fast", packets: 2 },
+      { id: "e2", from: "con", to: "db", label: "MERGE ON tx_id", active: true, variant: "fast", packets: 2 },
+    ],
+  },
   {
     id: "pq-1",
     title: "The Small-File Storm",
@@ -965,9 +1082,951 @@ export const PRACTICE_QUESTIONS: PracticeQuestion[] = [
       { id: "e2", from: "trino", to: "ui", label: "1.2s", active: true, variant: "fast", packets: 2 },
     ],
   },
+  {
+    id: "pq-bank-fraud-skew",
+    title: "Card Settlement Job Stalled by One Mega-Merchant",
+    moduleTitle: "02. Compute",
+    difficulty: "Advanced",
+    durationMin: 4,
+    scenario: "A bank's nightly Spark settlement job aggregates 400M card swipes by merchant_id. One mega-retailer generates 45% of all swipes, causing 199 tasks to finish in 20s while 1 task stalls for 35 minutes and OOMs.",
+    question: "How do you eliminate the mega-merchant straggler without losing per-merchant totals?",
+    hint: "Break the hot merchant_id across N sub-buckets using a random salt prefix (0..15), aggregate locally, then sum the partial totals.",
+    relatedLessonSlug: "data-skew-and-salting",
+    options: [
+      {
+        id: "a",
+        label: "Salt merchant_id with a 0..15 prefix for 2-stage aggregation",
+        detail: "Splits the hot merchant across 16 parallel tasks for stage 1, then sums the 16 partial totals in stage 2.",
+      },
+      {
+        id: "b",
+        label: "Increase spark.sql.shuffle.partitions from 200 to 2,000",
+        detail: "All 180M rows for the same merchant_id still hash to 1 single partition regardless of partition count.",
+        outcome: {
+          badge: "STILL SKEWED",
+          metrics: [
+            { label: "Partitions", value: "2,000", tone: "neutral" },
+            { label: "Hot Partition", value: "180M Rows (45%)", tone: "bad" },
+            { label: "Straggler Task", value: "35 min OOM", tone: "bad" },
+            { label: "Idle Tasks", value: "1,999", tone: "warn" },
+          ],
+          nodes: [
+            { id: "k", label: "Mega-Merchant", sublabel: "Same hash key", kind: "storage", x: 20, y: 50, status: "warning" },
+            { id: "p1", label: "Partition #412", sublabel: "180M rows!", kind: "worker", x: 58, y: 30, status: "error", badge: "99% RAM" },
+            { id: "p2", label: "1,999 Partitions", sublabel: "Empty / Tiny", kind: "worker", x: 58, y: 74, status: "idle" },
+          ],
+          edges: [{ id: "e1", from: "k", to: "p1", label: "45% traffic", active: true, variant: "error", packets: 4 }],
+        },
+      },
+      {
+        id: "c",
+        label: "Filter out merchants with > 1M daily swipes",
+        detail: "Silently drops 45% of the bank's daily settlement volume.",
+        outcome: {
+          badge: "MISSING $45M",
+          metrics: [
+            { label: "Runtime", value: "20 s", tone: "good" },
+            { label: "Settlement Loss", value: "45% Dropped!", tone: "bad" },
+            { label: "Merchant SLA", value: "Breached", tone: "bad" },
+            { label: "Compliance", value: "Failed", tone: "bad" },
+          ],
+          nodes: [
+            { id: "k", label: "400M Swipes", sublabel: "180M mega-retailer", kind: "storage", x: 22, y: 50, status: "warning" },
+            { id: "f", label: "Filter > 1M", sublabel: "Dropped!", kind: "alert", x: 58, y: 50, status: "error", badge: "45% Lost" },
+            { id: "db", label: "Settlement DB", sublabel: "Incomplete", kind: "database", x: 86, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "k", to: "f", label: "Dropped", active: true, variant: "error", packets: 3 }],
+        },
+      },
+      {
+        id: "d",
+        label: "Use .coalesce(1) before the groupBy",
+        detail: "Forces all 400M rows onto a single executor, making the OOM 100% guaranteed.",
+        outcome: {
+          badge: "SINGLE NODE OOM",
+          metrics: [
+            { label: "Executors Used", value: "1 / 50", tone: "bad" },
+            { label: "Rows / Task", value: "400M", tone: "bad" },
+            { label: "Spill to Disk", value: "120 GB", tone: "bad" },
+            { label: "Job Status", value: "Crashed", tone: "bad" },
+          ],
+          nodes: [
+            { id: "k", label: "400M Swipes", sublabel: "Full dataset", kind: "storage", x: 22, y: 50, status: "warning" },
+            { id: "ex", label: "1 Executor", sublabel: "400M rows!", kind: "worker", x: 74, y: 50, status: "error", badge: "OOM Crash" },
+          ],
+          edges: [{ id: "e1", from: "k", to: "ex", label: "100% data", active: true, variant: "error", packets: 4 }],
+        },
+      },
+    ],
+    correctOptionId: "a",
+    explanation: "Salting splits the hot merchant_id across 16 tasks in stage 1 (GROUP BY merchant_id, salt) and merges those 16 tiny pre-aggregated rows in stage 2, cutting runtime from 35m OOM to ~24s.",
+    beforeMetrics: [
+      { label: "199 Tasks", value: "20 s", tone: "good" },
+      { label: "1 Straggler", value: "35 min OOM", tone: "bad" },
+      { label: "Hot Partition", value: "45% Data", tone: "bad" },
+      { label: "Cluster Util", value: "5% (Idle)", tone: "warn" },
+    ],
+    beforeNodes: [
+      { id: "src", label: "400M Swipes", sublabel: "45% 1 merchant", kind: "storage", x: 18, y: 50, status: "warning" },
+      { id: "w1", label: "Task #14", sublabel: "180M rows!", kind: "worker", x: 56, y: 28, status: "error", badge: "99% RAM" },
+      { id: "w2", label: "Tasks #1..199", sublabel: "Finished 20s", kind: "worker", x: 56, y: 74, status: "idle" },
+      { id: "dw", label: "Settlements", sublabel: "Blocked", kind: "database", x: 88, y: 50, status: "idle" },
+    ],
+    beforeEdges: [
+      { id: "e1", from: "src", to: "w1", label: "Skewed 45%", active: true, variant: "error", packets: 4 },
+      { id: "e2", from: "src", to: "w2", active: false },
+    ],
+    afterMetrics: [
+      { label: "Stage 1 (Salted)", value: "18 s", tone: "good" },
+      { label: "Stage 2 (Merge)", value: "6 s", tone: "good" },
+      { label: "Max Task RAM", value: "28%", tone: "good" },
+      { label: "Total Runtime", value: "24 s (87x)", tone: "good" },
+    ],
+    afterNodes: [
+      { id: "src", label: "Salted (0..15)", sublabel: "Even split", kind: "storage", x: 18, y: 50, status: "active" },
+      { id: "w1", label: "16 Parallel Tasks", sublabel: "11M rows each", kind: "worker", x: 54, y: 50, status: "success", badge: "28% RAM" },
+      { id: "dw", label: "Settlements", sublabel: "24s complete", kind: "database", x: 88, y: 50, status: "success" },
+    ],
+    afterEdges: [
+      { id: "e1", from: "src", to: "w1", label: "16x spread", active: true, variant: "fast", packets: 3 },
+      { id: "e2", from: "w1", to: "dw", label: "2-stage sum", active: true, variant: "fast", packets: 2 },
+    ],
+  },
+  {
+    id: "pq-scd2-history",
+    title: "Audit Report Shows 2026 Address on a 2024 Bank Wire",
+    moduleTitle: "04. Warehousing",
+    difficulty: "Intermediate",
+    durationMin: 3,
+    scenario: "A customer moved from Texas to New York in 2025. A regulatory audit of 2024 wires shows 'New York' because the query joined transactions directly to the current customer table.",
+    question: "How do you join transactions to customer attributes as-of the exact transaction date?",
+    hint: "SCD Type 2 stores valid_from and valid_to intervals so each historical transaction matches the row active at tx_time.",
+    relatedLessonSlug: "scd-type-2",
+    options: [
+      {
+        id: "a",
+        label: "Use an SCD Type 2 dimension with tx.ts >= valid_from AND tx.ts < valid_to",
+        detail: "Half-open interval join deterministically matches the exact customer state at the moment of the 2024 wire.",
+      },
+      {
+        id: "b",
+        label: "Overwrite customer_address in place (SCD Type 1)",
+        detail: "Permanently destroys the 2024 Texas address, making historical compliance audits impossible.",
+        outcome: {
+          badge: "HISTORY DESTROYED",
+          metrics: [
+            { label: "2024 Audit", value: "Wrong State!", tone: "bad" },
+            { label: "History Kept", value: "None (Type 1)", tone: "bad" },
+            { label: "Join Speed", value: "Fast", tone: "good" },
+            { label: "Compliance", value: "Failed", tone: "bad" },
+          ],
+          nodes: [
+            { id: "tx", label: "2024 Wire", sublabel: "Made in TX", kind: "database", x: 20, y: 50, status: "warning" },
+            { id: "dim", label: "SCD Type 1", sublabel: "Overwritten -> NY", kind: "database", x: 56, y: 50, status: "error", badge: "Lost TX" },
+            { id: "aud", label: "Audit Report", sublabel: "Shows NY (False!)", kind: "analytics", x: 88, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "tx", to: "dim", label: "Current only", active: true, variant: "error", packets: 2 }],
+        },
+      },
+      {
+        id: "c",
+        label: "Join using BETWEEN valid_from AND valid_to (inclusive) with no NULL handling",
+        detail: "Produces duplicate rows if a customer changes address at the exact boundary timestamp, and drops current NULL valid_to rows.",
+        outcome: {
+          badge: "BOUNDARY DUPES",
+          metrics: [
+            { label: "Row Fan-out", value: "2x on boundary", tone: "bad" },
+            { label: "Active Rows", value: "Dropped (NULL)", tone: "bad" },
+            { label: "Wire Totals", value: "Double-counted", tone: "bad" },
+            { label: "Audit", value: "Failed", tone: "bad" },
+          ],
+          nodes: [
+            { id: "tx", label: "Wire @ boundary", sublabel: "2025-01-01 00:00", kind: "database", x: 22, y: 50, status: "warning" },
+            { id: "dim", label: "Inclusive BETWEEN", sublabel: "Matches 2 rows!", kind: "worker", x: 58, y: 50, status: "error", badge: "2x Fan-out" },
+            { id: "aud", label: "Audit Report", sublabel: "Double total", kind: "analytics", x: 88, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "tx", to: "dim", label: "2 matches", active: true, variant: "error", packets: 3 }],
+        },
+      },
+      {
+        id: "d",
+        label: "Store a full daily snapshot of 50M customers for 10 years",
+        detail: "Multiplies dimension storage by 3,650x (182 billion rows) just to track occasional address changes.",
+        outcome: {
+          badge: "3,650X BLOAT",
+          metrics: [
+            { label: "Dim Rows", value: "182 Billion!", tone: "bad" },
+            { label: "Storage Cost", value: "3,650x Higher", tone: "bad" },
+            { label: "2024 Audit", value: "Accurate", tone: "good" },
+            { label: "Efficiency", value: "Terrible", tone: "bad" },
+          ],
+          nodes: [
+            { id: "snap", label: "3,650 Snapshots", sublabel: "182B rows", kind: "storage", x: 24, y: 50, status: "error", badge: "3650x Bloat" },
+            { id: "aud", label: "Audit Query", sublabel: "Slow scan", kind: "analytics", x: 78, y: 50, status: "warning" },
+          ],
+          edges: [{ id: "e1", from: "snap", to: "aud", label: "Massive scan", active: true, variant: "bottleneck", packets: 4 }],
+        },
+      },
+    ],
+    correctOptionId: "a",
+    explanation: "SCD Type 2 with half-open intervals [valid_from, COALESCE(valid_to, '9999-12-31')) guarantees every historical transaction joins to exactly 1 point-in-time customer record.",
+    beforeMetrics: [
+      { label: "2024 Wire State", value: "NY (Wrong!)", tone: "bad" },
+      { label: "History", value: "Overwritten", tone: "bad" },
+      { label: "Audit Accuracy", value: "Failed", tone: "bad" },
+      { label: "Fan-out Risk", value: "None", tone: "good" },
+    ],
+    beforeNodes: [
+      { id: "tx", label: "2024 Wire", sublabel: "ts = 2024-06-10", kind: "database", x: 20, y: 50, status: "warning" },
+      { id: "dim", label: "Current Dim", sublabel: "Only 2026 NY", kind: "database", x: 56, y: 50, status: "error", badge: "SCD Type 1" },
+      { id: "aud", label: "Compliance", sublabel: "Wrong state!", kind: "analytics", x: 88, y: 50, status: "error" },
+    ],
+    beforeEdges: [
+      { id: "e1", from: "tx", to: "dim", label: "ON cust_id", active: true, variant: "error", packets: 2 },
+      { id: "e2", from: "dim", to: "aud", active: true, variant: "error", packets: 2 },
+    ],
+    afterMetrics: [
+      { label: "2024 Wire State", value: "TX (Exact!)", tone: "good" },
+      { label: "History", value: "Full SCD2", tone: "good" },
+      { label: "Audit Accuracy", value: "100%", tone: "good" },
+      { label: "Fan-out Risk", value: "0 (Half-open)", tone: "good" },
+    ],
+    afterNodes: [
+      { id: "tx", label: "2024 Wire", sublabel: "ts = 2024-06-10", kind: "database", x: 20, y: 50, status: "active" },
+      { id: "dim", label: "SCD Type 2", sublabel: "[2023, 2025) TX", kind: "database", x: 56, y: 50, status: "success", badge: "Point-in-Time" },
+      { id: "aud", label: "Compliance", sublabel: "Verified TX", kind: "analytics", x: 88, y: 50, status: "success" },
+    ],
+    afterEdges: [
+      { id: "e1", from: "tx", to: "dim", label: "[valid_from, to)", active: true, variant: "fast", packets: 2 },
+      { id: "e2", from: "dim", to: "aud", label: "Exact match", active: true, variant: "fast", packets: 2 },
+    ],
+  },
+  {
+    id: "pq-schema-break",
+    title: "Column Rename in Checkout Service Broke 14 Pipelines",
+    moduleTitle: "05. Quality",
+    difficulty: "Beginner",
+    durationMin: 3,
+    scenario: "A backend PR renames `price_cents` to `amount_usd` in the checkout event JSON. Two hours after deploy, 14 downstream dbt models and ML features crash with KeyError.",
+    question: "How do you prevent upstream schema refactors from breaking downstream data pipelines?",
+    hint: "Enforce backward compatibility at PR/CI time using a Schema Registry and additive-only field evolution.",
+    relatedLessonSlug: "schema-evolution-data-contracts",
+    options: [
+      {
+        id: "a",
+        label: "Enforce BACKWARD compatibility in Schema Registry CI + additive-only changes",
+        detail: "CI blocks breaking renames before merge; new fields are added alongside old ones with a deprecation window.",
+      },
+      {
+        id: "b",
+        label: "Parse JSON with SELECT raw_json:price_cents and ignore NULLs",
+        detail: "Silently turns 100% of revenue into NULL instead of failing loudly, corrupting finance dashboards.",
+        outcome: {
+          badge: "SILENT $0 REVENUE",
+          metrics: [
+            { label: "Pipeline Status", value: "Green (Fake!)", tone: "warn" },
+            { label: "Revenue Reported", value: "$0.00 (NULL)", tone: "bad" },
+            { label: "Detection", value: "Days later", tone: "bad" },
+            { label: "Data Trust", value: "Broken", tone: "bad" },
+          ],
+          nodes: [
+            { id: "app", label: "Checkout v2", sublabel: "amount_usd only", kind: "server", x: 20, y: 50, status: "warning" },
+            { id: "dbt", label: "Silent NULLs", sublabel: "price_cents=NULL", kind: "worker", x: 56, y: 50, status: "error", badge: "$0 Bug" },
+            { id: "bi", label: "Finance BI", sublabel: "$0 Revenue!", kind: "analytics", x: 88, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "app", to: "dbt", label: "Silent NULL", active: true, variant: "error", packets: 3 }],
+        },
+      },
+      {
+        id: "c",
+        label: "Ask backend engineers in Slack to ping #data-eng before renaming",
+        detail: "Manual process inevitably gets forgotten during urgent hotfixes.",
+        outcome: {
+          badge: "STILL BREAKS",
+          metrics: [
+            { label: "Enforcement", value: "Manual / None", tone: "bad" },
+            { label: "Hotfix Risk", value: "High", tone: "bad" },
+            { label: "Outages / Qtr", value: "4–6 P0s", tone: "bad" },
+            { label: "MTTR", value: "3 hours", tone: "bad" },
+          ],
+          nodes: [
+            { id: "pr", label: "Urgent Hotfix", sublabel: "No Slack ping", kind: "server", x: 22, y: 50, status: "warning" },
+            { id: "ml", label: "14 Pipelines", sublabel: "Crashed 3 AM", kind: "alert", x: 76, y: 50, status: "error", badge: "P0 Page" },
+          ],
+          edges: [{ id: "e1", from: "pr", to: "ml", label: "Unchecked", active: true, variant: "error", packets: 3 }],
+        },
+      },
+      {
+        id: "d",
+        label: "Disable schema validation on Kafka topics",
+        detail: "Allows arbitrary malformed payloads into production topics.",
+        outcome: {
+          badge: "SCHEMA ANARCHY",
+          metrics: [
+            { label: "Validation", value: "Off", tone: "bad" },
+            { label: "Consumer Crashes", value: "14", tone: "bad" },
+            { label: "Rollback", value: "Painful", tone: "bad" },
+            { label: "Data Quality", value: "Corrupted", tone: "bad" },
+          ],
+          nodes: [
+            { id: "k", label: "Unvalidated Kafka", sublabel: "Any JSON", kind: "queue", x: 24, y: 50, status: "error" },
+            { id: "con", label: "14 Consumers", sublabel: "KeyError!", kind: "worker", x: 76, y: 50, status: "error", badge: "Crashed" },
+          ],
+          edges: [{ id: "e1", from: "k", to: "con", label: "Bad schema", active: true, variant: "error", packets: 3 }],
+        },
+      },
+    ],
+    correctOptionId: "a",
+    explanation: "A Schema Registry gate in CI catches breaking renames/deletes before code ever ships, while additive evolution (keep price_cents + add amount_usd) gives consumers time to migrate safely.",
+    beforeMetrics: [
+      { label: "CI Gate", value: "None", tone: "bad" },
+      { label: "Broken Models", value: "14", tone: "bad" },
+      { label: "Detection", value: "2 hrs post-deploy", tone: "bad" },
+      { label: "Compatibility", value: "Broken", tone: "bad" },
+    ],
+    beforeNodes: [
+      { id: "app", label: "Checkout PR", sublabel: "Dropped price_cents", kind: "server", x: 18, y: 50, status: "warning" },
+      { id: "k", label: "Kafka Topic", sublabel: "No contract", kind: "queue", x: 52, y: 50, status: "error" },
+      { id: "ml", label: "14 Pipelines", sublabel: "KeyError!", kind: "analytics", x: 86, y: 50, status: "error", badge: "P0 Outage" },
+    ],
+    beforeEdges: [
+      { id: "e1", from: "app", to: "k", label: "Breaking v2", active: true, variant: "error", packets: 3 },
+      { id: "e2", from: "k", to: "ml", label: "Crashed", active: true, variant: "error", packets: 3 },
+    ],
+    afterMetrics: [
+      { label: "CI Gate", value: "Blocked in PR", tone: "good" },
+      { label: "Broken Models", value: "0", tone: "good" },
+      { label: "Evolution", value: "Additive + Window", tone: "good" },
+      { label: "Compatibility", value: "Backward Safe", tone: "good" },
+    ],
+    afterNodes: [
+      { id: "ci", label: "PR + Contract CI", sublabel: "Additive v2 OK", kind: "router", x: 18, y: 50, status: "active" },
+      { id: "reg", label: "Schema Registry", sublabel: "BACKWARD check", kind: "database", x: 54, y: 50, status: "success", badge: "Verified" },
+      { id: "ml", label: "14 Pipelines", sublabel: "Zero downtime", kind: "analytics", x: 88, y: 50, status: "success" },
+    ],
+    afterEdges: [
+      { id: "e1", from: "ci", to: "reg", label: "Check v2", active: true, variant: "fast", packets: 2 },
+      { id: "e2", from: "reg", to: "ml", label: "Safe deploy", active: true, variant: "fast", packets: 2 },
+    ],
+  },
+  {
+    id: "pq-finops-spill",
+    title: "$4,200/Month Warehouse Bill From Unclustered 40 TB Logs",
+    moduleTitle: "06. FinOps",
+    difficulty: "Intermediate",
+    durationMin: 3,
+    scenario: "Analysts filter a 40 TB events table by WHERE tenant_id = 'acme' AND dt = '2026-12-13'. Because data was loaded in random arrival order, Snowflake scans all 40 TB on every query.",
+    question: "What cuts the scan volume and compute bill by 95%+ without changing analyst SQL?",
+    hint: "Co-locate rows with the same filter values into dedicated micro-partitions using a clustering key.",
+    relatedLessonSlug: "finops-cutting-warehouse-costs",
+    options: [
+      {
+        id: "a",
+        label: "Cluster the table by (dt, tenant_id) + set 60s warehouse auto-suspend",
+        detail: "Micro-partition min/max pruning skips 98% of partitions on (dt, tenant_id) filters, and 60s auto-suspend stops idle burn.",
+      },
+      {
+        id: "b",
+        label: "Upgrade from Medium to 4X-Large warehouse",
+        detail: "Makes the 40 TB full scan faster, but burns 32x credits/hour and still scans 100% of the table.",
+        outcome: {
+          badge: "32X CREDIT BURN",
+          metrics: [
+            { label: "Bytes Scanned", value: "40.0 TB (100%)", tone: "bad" },
+            { label: "Credits / Hr", value: "128 / hr (32x)", tone: "bad" },
+            { label: "Monthly Bill", value: "$18,000+", tone: "bad" },
+            { label: "Pruning", value: "0%", tone: "bad" },
+          ],
+          nodes: [
+            { id: "q", label: "WHERE tenant_id", sublabel: "Unclustered", kind: "client", x: 20, y: 50, status: "warning" },
+            { id: "wh", label: "4X-Large WH", sublabel: "128 credits/hr!", kind: "worker", x: 56, y: 50, status: "error", badge: "$$$ Burn" },
+            { id: "tb", label: "40 TB Table", sublabel: "100% scanned", kind: "database", x: 88, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "tb", to: "wh", label: "40 TB scan", active: true, variant: "bottleneck", packets: 4 }],
+        },
+      },
+      {
+        id: "c",
+        label: "Keep the warehouse running 24/7 so cache stays warm",
+        detail: "Pays for 16 hours/day of idle compute when nobody is running queries.",
+        outcome: {
+          badge: "IDLE COMPUTE BURN",
+          metrics: [
+            { label: "Idle Burn", value: "16 hrs / day", tone: "bad" },
+            { label: "Bytes Scanned", value: "40.0 TB", tone: "bad" },
+            { label: "Monthly Bill", value: "$6,800+", tone: "bad" },
+            { label: "Pruning", value: "0%", tone: "bad" },
+          ],
+          nodes: [
+            { id: "wh", label: "Always-On WH", sublabel: "0 queries at night", kind: "worker", x: 26, y: 50, status: "error", badge: "66% Idle" },
+            { id: "bill", label: "Cloud Bill", sublabel: "Wasted credits", kind: "alert", x: 76, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "wh", to: "bill", label: "24/7 billing", active: true, variant: "error", packets: 3 }],
+        },
+      },
+      {
+        id: "d",
+        label: "Disable micro-partition metadata caching",
+        detail: "Removes the only mechanism the warehouse has to prune partitions.",
+        outcome: {
+          badge: "ZERO PRUNING",
+          metrics: [
+            { label: "Pruning", value: "Disabled", tone: "bad" },
+            { label: "Bytes Scanned", value: "40.0 TB", tone: "bad" },
+            { label: "Latency", value: "3x Slower", tone: "bad" },
+            { label: "Cost", value: "Higher", tone: "bad" },
+          ],
+          nodes: [
+            { id: "q", label: "Analyst SQL", sublabel: "No metadata", kind: "client", x: 22, y: 50, status: "warning" },
+            { id: "tb", label: "40 TB Full Scan", sublabel: "Every partition", kind: "database", x: 76, y: 50, status: "error", badge: "100% Scan" },
+          ],
+          edges: [{ id: "e1", from: "tb", to: "q", label: "40 TB", active: true, variant: "error", packets: 4 }],
+        },
+      },
+    ],
+    correctOptionId: "a",
+    explanation: "Clustering by (dt, tenant_id) groups matching rows into a handful of micro-partitions so queries prune 98% of the 40 TB table, while 60s auto-suspend eliminates idle compute.",
+    beforeMetrics: [
+      { label: "Bytes Scanned", value: "40.0 TB / query", tone: "bad" },
+      { label: "Pruning", value: "0% (Random)", tone: "bad" },
+      { label: "Query Time", value: "94 s", tone: "bad" },
+      { label: "Monthly Bill", value: "$4,200", tone: "bad" },
+    ],
+    beforeNodes: [
+      { id: "q", label: "WHERE tenant_id", sublabel: "Needs 1 tenant", kind: "client", x: 18, y: 50, status: "warning" },
+      { id: "wh", label: "Warehouse", sublabel: "24/7 idle + scan", kind: "worker", x: 54, y: 50, status: "error", badge: "$4.2k/mo" },
+      { id: "tb", label: "40 TB Unclustered", sublabel: "Scans 100%", kind: "database", x: 88, y: 50, status: "error" },
+    ],
+    beforeEdges: [
+      { id: "e1", from: "tb", to: "wh", label: "40 TB scan", active: true, variant: "bottleneck", packets: 4 },
+      { id: "e2", from: "wh", to: "q", label: "94s", active: true, variant: "bottleneck", packets: 2 },
+    ],
+    afterMetrics: [
+      { label: "Bytes Scanned", value: "120 MB / query", tone: "good" },
+      { label: "Pruning", value: "99.7% Skipped", tone: "good" },
+      { label: "Query Time", value: "1.1 s (85x)", tone: "good" },
+      { label: "Monthly Bill", value: "$680 (-84%)", tone: "good" },
+    ],
+    afterNodes: [
+      { id: "q", label: "WHERE tenant_id", sublabel: "Same SQL", kind: "client", x: 18, y: 50, status: "success" },
+      { id: "wh", label: "60s Auto-Suspend", sublabel: "Zero idle burn", kind: "worker", x: 54, y: 50, status: "success", badge: "-84% Cost" },
+      { id: "tb", label: "Clustered (dt, id)", sublabel: "120 MB pruned", kind: "database", x: 88, y: 50, status: "success" },
+    ],
+    afterEdges: [
+      { id: "e1", from: "tb", to: "wh", label: "120 MB only", active: true, variant: "fast", packets: 2 },
+      { id: "e2", from: "wh", to: "q", label: "1.1s fast", active: true, variant: "fast", packets: 2 },
+    ],
+  },
+
+];
+
+export const SPOT_EXERCISES: SpotWeakPointExercise[] = [
+  {
+    id: "spot-cdc-spof",
+    title: "Find the single point of failure in this Bank CDC pipeline",
+    moduleTitle: "03. Streaming & CDC",
+    difficulty: "Beginner",
+    durationMin: 2,
+    scenario: "A bank streams core ledger commits into Iceberg. Tonight one node in this diagram will stall or crash — which single component halts the entire pipeline and risks filling prod disk?",
+    prompt: "Click the single point of failure directly on the diagram.",
+    weakNodeIds: ["deb"],
+    explanation: "The single un-replicated Debezium connector holds the Postgres replication slot (`pg_wal`). If it stalls with no standby/heartbeat monitoring, `pg_wal` fills up and can crash the primary bank database.",
+    metrics: [
+      { label: "Kafka Brokers", value: "3 (RF=3)", tone: "good" },
+      { label: "Debezium Pods", value: "1 (No HA)", tone: "bad" },
+      { label: "Spark Workers", value: "6 (Auto)", tone: "good" },
+      { label: "S3 Iceberg", value: "Multi-AZ", tone: "good" },
+    ],
+    nodes: [
+      { id: "pg", label: "Core Postgres", sublabel: "Primary + Replica", kind: "database", x: 16, y: 50, status: "active" },
+      { id: "deb", label: "Debezium (1 Pod)", sublabel: "Holds pg_wal slot", kind: "router", x: 40, y: 50, status: "warning", badge: "1 Instance" },
+      { id: "k", label: "Kafka (3 Brokers)", sublabel: "min.insync=2", kind: "queue", x: 64, y: 50, status: "success" },
+      { id: "s3", label: "Iceberg Lake", sublabel: "11-9s S3", kind: "storage", x: 88, y: 50, status: "success" },
+    ],
+    edges: [
+      { id: "e1", from: "pg", to: "deb", label: "WAL stream", active: true, variant: "bottleneck", packets: 3 },
+      { id: "e2", from: "deb", to: "k", label: "CDC events", active: true, variant: "fast", packets: 3 },
+      { id: "e3", from: "k", to: "s3", label: "Iceberg sink", active: true, variant: "fast", packets: 2 },
+    ],
+  },
+  {
+    id: "spot-spark-bottleneck",
+    title: "One upgrade to spend: where is the 35-minute Spark job stuck?",
+    moduleTitle: "02. Compute",
+    difficulty: "Beginner",
+    durationMin: 2,
+    scenario: "199 Spark tasks finish in 18 seconds, while the job sits at 99% for 35 minutes. You can fix or upgrade one part of this pipeline.",
+    prompt: "Click the bottleneck node on the diagram.",
+    weakNodeIds: ["skew"],
+    explanation: "Task #14 is handling a skewed hot key (mega-merchant or NULLs), spilling 45 GB to disk while 199 other executors sit idle. Adding more nodes won't help — salting or AQE skewJoin fixes it.",
+    metrics: [
+      { label: "Fast Tasks", value: "199 / 200 (18s)", tone: "good" },
+      { label: "Task #14", value: "35 min (99% RAM)", tone: "bad" },
+      { label: "S3 Read", value: "2.1 GB/s", tone: "good" },
+      { label: "Sink DB", value: "5% CPU", tone: "good" },
+    ],
+    nodes: [
+      { id: "s3", label: "Parquet Input", sublabel: "200 splits", kind: "storage", x: 16, y: 50, status: "success" },
+      { id: "fast", label: "199 Executors", sublabel: "Done in 18s", kind: "worker", x: 50, y: 28, status: "success" },
+      { id: "skew", label: "Executor #14", sublabel: "180M hot rows!", kind: "worker", x: 50, y: 74, status: "error", badge: "99% RAM" },
+      { id: "dw", label: "Warehouse", sublabel: "Waiting", kind: "database", x: 86, y: 50, status: "idle" },
+    ],
+    edges: [
+      { id: "e1", from: "s3", to: "fast", label: "Normal split", active: true, variant: "fast", packets: 2 },
+      { id: "e2", from: "s3", to: "skew", label: "45% skewed key", active: true, variant: "error", packets: 4 },
+      { id: "e3", from: "fast", to: "dw", active: false },
+      { id: "e4", from: "skew", to: "dw", active: false },
+    ],
+  },
+  {
+    id: "spot-kafka-autoscale",
+    title: "What stops this consumer group from scaling past 6 pods?",
+    moduleTitle: "03. Streaming & Ingestion",
+    difficulty: "Beginner",
+    durationMin: 2,
+    scenario: "Traffic doubled and Kubernetes scaled your consumer group from 6 pods to 18 pods — yet lag keeps climbing and 12 pods sit completely idle.",
+    prompt: "Click the component capping your parallelism.",
+    weakNodeIds: ["k"],
+    explanation: "Kafka allows at most 1 active consumer per partition in a consumer group. Because the topic only has 6 partitions, 12 of the 18 pods sit idle. Repartitioning the topic to 18+ partitions unlocks parallelism.",
+    metrics: [
+      { label: "Topic Partitions", value: "6", tone: "bad" },
+      { label: "Active Pods", value: "6 / 18", tone: "warn" },
+      { label: "Idle Pods", value: "12", tone: "bad" },
+      { label: "Consumer Lag", value: "+180k / min", tone: "bad" },
+    ],
+    nodes: [
+      { id: "prod", label: "Producers", sublabel: "120k msg/s", kind: "client", x: 16, y: 50, status: "active" },
+      { id: "k", label: "Kafka (6 Parts)", sublabel: "Hard cap = 6!", kind: "queue", x: 50, y: 50, status: "error", badge: "6 Partitions" },
+      { id: "c1", label: "6 Active Pods", sublabel: "100% CPU", kind: "worker", x: 84, y: 28, status: "warning" },
+      { id: "c2", label: "12 Idle Pods", sublabel: "0 partitions!", kind: "worker", x: 84, y: 74, status: "idle", badge: "Idle" },
+    ],
+    edges: [
+      { id: "e1", from: "prod", to: "k", label: "120k/s", active: true, variant: "bottleneck", packets: 4 },
+      { id: "e2", from: "k", to: "c1", label: "6 assigned", active: true, variant: "bottleneck", packets: 3 },
+      { id: "e3", from: "k", to: "c2", label: "Unassigned", active: false, variant: "dashed" },
+    ],
+  },
+];
+
+export const MATH_EXERCISES: MathExercise[] = [
+  {
+    id: "math-parquet-sizing",
+    title: "Napkin math: Daily Storage & Parquet Compression",
+    moduleTitle: "01. Storage · Napkin Math",
+    difficulty: "Beginner",
+    durationMin: 4,
+    summary: "Estimate raw daily volume, Parquet + Zstd footprint, and monthly S3 cost from event throughput. New numbers every round.",
+    kind: "parquet-sizing",
+  },
+  {
+    id: "math-kafka-partitions",
+    title: "Streaming math: Kafka Partitions & Consumer Parallelism",
+    moduleTitle: "03. Streaming · Throughput",
+    difficulty: "Intermediate",
+    durationMin: 4,
+    summary: "Calculate minimum Kafka partitions from peak MB/s and per-partition throughput, plus max consumer pods. New numbers every round.",
+    kind: "kafka-partitions",
+  },
+  {
+    id: "math-warehouse-scan",
+    title: "FinOps math: Full-Refresh vs. 3-Day Incremental MERGE",
+    moduleTitle: "06. FinOps · Cost",
+    difficulty: "Intermediate",
+    durationMin: 4,
+    summary: "Compute daily TB scanned and monthly savings when switching from full-table rebuilds to partition-pruned MERGE. New numbers every round.",
+    kind: "warehouse-scan",
+  },
+];
+
+export const QUICK_CHECK_EXERCISES: QuickCheckExercise[] = [
+  {
+    id: "qc-storage",
+    title: "Quick check: Storage & File Formats",
+    moduleTitle: "01. Storage & File Formats",
+    difficulty: "Beginner",
+    durationMin: 3,
+    summary: "Four rapid questions on Parquet footers, hidden partitioning, predicate pushdown, and compaction.",
+    questions: [
+      {
+        id: "q1",
+        prompt: "Why does `SELECT SUM(amount) FROM orders` run ~27x faster on Parquet than CSV?",
+        options: [
+          "Parquet caches every query result in RAM automatically",
+          "Parquet reads the footer offsets and scans only the `amount` column chunks",
+          "Parquet removes all rows with NULL values at write time",
+        ],
+        correctIndex: 1,
+        reason: "Columnar layout + footer byte offsets let the engine skip all 23 unused columns via HTTP Range GETs.",
+      },
+      {
+        id: "q2",
+        prompt: "What breaks Parquet min/max predicate pushdown on `WHERE user_id = 98412`?",
+        options: [
+          "Unsorted data where `user_id` values span [1, 100000] in every Row Group",
+          "Using Zstd compression instead of Snappy",
+          "Having 256 MB Parquet files",
+        ],
+        correctIndex: 0,
+        reason: "If every Row Group's [min, max] contains 98,412, the reader cannot prune any Row Group and scans 100%.",
+      },
+      {
+        id: "q3",
+        prompt: "Why do 100,000 tiny 100 KB Parquet files cripple query latency?",
+        options: [
+          "Parquet only supports 1,000 files per S3 bucket",
+          "Each file incurs S3 LIST/GET + footer-parsing overhead before reading a single row",
+          "Tiny files cannot be compressed with Zstd",
+        ],
+        correctIndex: 1,
+        reason: "Opening 100k files adds ~20–50ms per S3 GET/HEAD call, turning a 1s scan into minutes of metadata planning.",
+      },
+      {
+        id: "q4",
+        prompt: "What does Apache Iceberg's Snapshot Isolation prevent?",
+        options: [
+          "Readers seeing half-written files or failing during concurrent compaction",
+          "Kafka consumer lag spikes",
+          "Spark OOM errors during broadcast joins",
+        ],
+        correctIndex: 0,
+        reason: "Readers always query a complete committed snapshot pointer while writers/compactors commit atomically.",
+      },
+    ],
+  },
+  {
+    id: "qc-compute",
+    title: "Quick check: Distributed Compute",
+    moduleTitle: "02. Distributed Compute",
+    difficulty: "Intermediate",
+    durationMin: 3,
+    summary: "Four questions on Spark shuffles, Broadcast vs. Sort-Merge Joins, salting, and disk spill.",
+    questions: [
+      {
+        id: "q1",
+        prompt: "Why is `groupBy().agg()` much faster than `groupByKey()` in Spark?",
+        options: [
+          "`groupBy().agg()` does map-side partial aggregation before shuffling over the network",
+          "`groupByKey()` runs only on the Driver node",
+          "`groupBy().agg()` skips reading Parquet footers",
+        ],
+        correctIndex: 0,
+        reason: "Map-side combine shrinks 100 GB of raw rows down to a few MB of partial sums before the network shuffle.",
+      },
+      {
+        id: "q2",
+        prompt: "When joining a 500 GB fact table with a 15 MB dimension table, which join avoids shuffling the 500 GB table?",
+        options: ["Sort-Merge Join", "Broadcast Hash Join", "Cartesian Cross Join"],
+        correctIndex: 1,
+        reason: "Broadcasting the 15 MB table to all executors lets each executor join locally with zero shuffle on the 500 GB side.",
+      },
+      {
+        id: "q3",
+        prompt: "If 199 Spark tasks finish in 10s and 1 task hangs for 30 minutes, what is the root cause?",
+        options: ["Too few S3 buckets", "Data skew on a hot partition key", "Parquet file size is 256 MB"],
+        correctIndex: 1,
+        reason: "One hot key (like NULL or a mega-merchant) routes millions of rows to a single task; fix with AQE skewJoin or salting.",
+      },
+      {
+        id: "q4",
+        prompt: "What happens when a Spark executor's shuffle/execution memory fills up?",
+        options: [
+          "It spills sorted partitions to local NVMe/EBS disk, slowing the stage 5–10x",
+          "It automatically switches to DuckDB",
+          "It drops the remaining rows silently",
+        ],
+        correctIndex: 0,
+        reason: "Disk spill avoids an immediate OOM crash at the cost of heavy serialization and disk I/O.",
+      },
+    ],
+  },
+  {
+    id: "qc-ingestion",
+    title: "Quick check: Streaming & Ingestion",
+    moduleTitle: "03. Streaming & Ingestion",
+    difficulty: "Intermediate",
+    durationMin: 3,
+    summary: "Four questions on Debezium CDC, Kafka partitions, watermarks, and idempotent sinks.",
+    questions: [
+      {
+        id: "q1",
+        prompt: "Why does log-based CDC (Debezium) beat `SELECT * WHERE updated_at > ?` polling?",
+        options: [
+          "It reads the WAL sequentially with ~1% DB load and captures hard DELETEs",
+          "It automatically converts SQL tables into Parquet",
+          "It requires zero storage on the broker",
+        ],
+        correctIndex: 0,
+        reason: "Polling misses hard DELETEs and hammers production indexes; WAL streaming captures every INSERT/UPDATE/DELETE.",
+      },
+      {
+        id: "q2",
+        prompt: "A Kafka topic has 8 partitions. You scale your consumer group to 16 pods. How many pods actively consume?",
+        options: ["16 pods", "8 pods (8 sit idle)", "1 pod"],
+        correctIndex: 1,
+        reason: "Each partition can be assigned to at most 1 consumer in a group, so max parallelism equals partition count.",
+      },
+      {
+        id: "q3",
+        prompt: "What does a Flink watermark (`event_ts - INTERVAL '5' MINUTE`) control?",
+        options: [
+          "How long event-time windows wait for late-arriving data before closing",
+          "The Kafka broker disk retention period",
+          "The Parquet Zstd compression level",
+        ],
+        correctIndex: 0,
+        reason: "Watermarks measure event-time progress so windows can absorb late mobile events without holding state forever.",
+      },
+      {
+        id: "q4",
+        prompt: "How do you achieve effective exactly-once results in a warehouse from at-least-once Kafka delivery?",
+        options: [
+          "Disable consumer retries",
+          "Make the sink write an idempotent `MERGE` keyed by a unique `tx_id`",
+          "Commit Kafka offsets before processing",
+        ],
+        correctIndex: 1,
+        reason: "Idempotent `MERGE` ensures re-delivered events update/dedup cleanly without double-counting.",
+      },
+    ],
+  },
+  {
+    id: "qc-warehousing",
+    title: "Quick check: Warehousing & Modeling",
+    moduleTitle: "04. Warehousing & Modeling",
+    difficulty: "Intermediate",
+    durationMin: 3,
+    summary: "Four questions on OLTP vs. OLAP, Star Schema vs. OBT, incremental merges, and SCD Type 2.",
+    questions: [
+      {
+        id: "q1",
+        prompt: "Why do teams keep Star Schema in Silver and One Big Table (OBT) in Gold?",
+        options: [
+          "Star Schema keeps business logic DRY; Gold OBT eliminates runtime JOINs for fast BI",
+          "OBT cannot store dates",
+          "Star Schema only works in CSV",
+        ],
+        correctIndex: 0,
+        reason: "Silver normalizes entities cleanly, while Gold pre-joins them so dashboards scan a single wide table.",
+      },
+      {
+        id: "q2",
+        prompt: "Why should a dbt incremental `MERGE` include `incremental_predicates` on the date partition?",
+        options: [
+          "So the warehouse prunes the target table scan instead of scanning all historical partitions",
+          "So dbt skips running SQL tests",
+          "So `SELECT *` runs faster",
+        ],
+        correctIndex: 0,
+        reason: "Without a target partition predicate, `MERGE` can scan terabytes of historical target partitions every night.",
+      },
+      {
+        id: "q3",
+        prompt: "Which join condition prevents boundary duplicates in an SCD Type 2 dimension?",
+        options: [
+          "`tx.ts >= d.valid_from AND tx.ts < COALESCE(d.valid_to, '9999-12-31')`",
+          "`tx.ts BETWEEN d.valid_from AND d.valid_to`",
+          "`tx.customer_id = d.customer_id`",
+        ],
+        correctIndex: 0,
+        reason: "Half-open intervals `[valid_from, valid_to)` match exactly one historical version even at exact change timestamps.",
+      },
+      {
+        id: "q4",
+        prompt: "What happens if you run 5,000 QPS single-row point lookups against a columnar OLAP warehouse?",
+        options: [
+          "Latency and concurrency degrade because columnar engines are built for wide scans, not point lookups",
+          "It runs faster than Redis",
+          "It automatically converts to row-major",
+        ],
+        correctIndex: 0,
+        reason: "Use Postgres/Redis for high-QPS point lookups and OLAP warehouses for analytical aggregations.",
+      },
+    ],
+  },
+  {
+    id: "qc-orchestration",
+    title: "Quick check: Orchestration & Quality",
+    moduleTitle: "05. Orchestration & Quality",
+    difficulty: "Beginner",
+    durationMin: 3,
+    summary: "Three questions on logical dates (`ds`), schema contracts, and Dead Letter Queues.",
+    questions: [
+      {
+        id: "q1",
+        prompt: "Why must batch DAG tasks filter by logical execution date (`ds`) instead of `CURRENT_DATE()`?",
+        options: [
+          "So re-running or backfilling a past day computes that exact day's partition idempotently",
+          "Because SQL does not have a `CURRENT_DATE()` function",
+          "To make Airflow run without a scheduler",
+        ],
+        correctIndex: 0,
+        reason: "Using wall-clock time (`NOW()`) corrupts historical partitions whenever you backfill or retry a failed run.",
+      },
+      {
+        id: "q2",
+        prompt: "Where should breaking upstream schema changes (like column renames) be caught?",
+        options: [
+          "In CI via a Schema Registry compatibility check before deploy",
+          "In Slack 3 hours after BI dashboards break",
+          "Never — just drop NULL rows",
+        ],
+        correctIndex: 0,
+        reason: "Catching breaking changes in PR CI turns a P0 production incident into a 2-minute fix before merge.",
+      },
+      {
+        id: "q3",
+        prompt: "What is the role of a Circuit Breaker alongside a Dead Letter Queue (DLQ)?",
+        options: [
+          "The DLQ isolates occasional bad messages, while the Circuit Breaker halts if error rate spikes (e.g. >5%)",
+          "The Circuit Breaker deletes the Kafka topic",
+          "The DLQ increases consumer RAM",
+        ],
+        correctIndex: 0,
+        reason: "A DLQ keeps valid traffic moving past 1 poison pill; a Circuit Breaker stops a systemic bad deploy from dumping millions of rows into the DLQ.",
+      },
+    ],
+  },
+  {
+    id: "qc-pipelines",
+    title: "Quick check: End-to-End Pipelines & FinOps",
+    moduleTitle: "06. End-to-End Pipelines",
+    difficulty: "Advanced",
+    durationMin: 3,
+    summary: "Three questions on Lambda/Kappa hot+cold paths, zero-downtime migrations, and warehouse FinOps.",
+    questions: [
+      {
+        id: "q1",
+        prompt: "In a real-time surge pricing pipeline, why serve multipliers from Redis while also writing to Iceberg?",
+        options: [
+          "App requests need <5ms point lookups (Redis), while ML & BI need cheap historical scans (Iceberg)",
+          "Redis stores 10 years of Parquet files",
+          "Iceberg cannot store numbers",
+        ],
+        correctIndex: 0,
+        reason: "Separating the hot serving tier from the cold analytical lakehouse gives you both <5ms reads and petabyte-scale history.",
+      },
+      {
+        id: "q2",
+        prompt: "What makes a zero-downtime warehouse migration safe to cut over?",
+        options: [
+          "Running dual-write + automated row-count/hash parity diffs for 7 days before flipping the BI alias",
+          "Deleting the legacy warehouse on day 1",
+          "Migrating only 10% of columns",
+        ],
+        correctIndex: 0,
+        reason: "Shadow parity catches rounding, timezone, and NULL differences before users see them, with an instant alias rollback.",
+      },
+      {
+        id: "q3",
+        prompt: "Which two changes usually cut cloud warehouse bills fastest without hurting SLAs?",
+        options: [
+          "Enabling 60s auto-suspend + converting full-refresh models to partition-pruned incremental MERGE",
+          "Keeping warehouses running 24/7 + using `SELECT *` everywhere",
+          "Doubling warehouse size on unclustered tables",
+        ],
+        correctIndex: 0,
+        reason: "Eliminating idle burn and full-table scans routinely cuts warehouse compute spend by 50–70%.",
+      },
+    ],
+  },
 ];
 
 export const BLUEPRINTS: Blueprint[] = [
+  {
+    id: "bp-banking-fraud-ledger",
+    title: "Banking Real-Time Fraud & Immutable Ledger",
+    subtitle: "Sub-30ms card authorization scoring + ACID Iceberg regulatory audit trail",
+    scale: "25k–100k TPS · Zero double-spend",
+    latencyTarget: "< 30ms Fraud Score · ACID Ledger",
+    stack: ["ISO-8583 / Protobuf", "Kafka (acks=all)", "Apache Flink", "Redis Feature Store", "Iceberg ACID"],
+    flow: [
+      "POS / Card Network swipes → Payment Gateway (idempotency key `tx_id`)",
+      "Kafka (`acks=all`, `min.insync.replicas=2`) partitioned by `account_id`",
+      "Flink 10-min velocity window + Redis feature lookup → <30ms Fraud Score",
+      "Idempotent Iceberg `MERGE` writes immutable double-entry ledger + 7-yr audit snapshots",
+    ],
+    tradeoffs: [
+      { decision: "Partition Kafka by `account_id` instead of random", why: "Guarantees strict per-card event ordering for Flink velocity fraud rules." },
+      { decision: "Iceberg Time Travel snapshots over mutable updates", why: "Regulators can query exact ledger state as-of any historical timestamp." },
+    ],
+    costEstimate: "~$6,400/mo (Multi-AZ Kafka + Flink + Redis + Iceberg S3)",
+    failureMode: "Redis feature store timeout during card swipe → fail-open/closed circuit breaker with local Flink RocksDB fallback state.",
+    stages: [
+      {
+        label: "Regional (2k TPS)",
+        scale: "2,000 TPS · Regional Bank",
+        summary: "Single-region Multi-AZ Kafka + 4 Flink slots score card velocity rules in 12ms and commit ACID Iceberg snapshots every minute.",
+        metrics: [
+          { label: "Card Swipes", value: "2,000 TPS", tone: "good" },
+          { label: "Fraud p99", value: "12 ms", tone: "good" },
+          { label: "Double Posts", value: "0 (ACID)", tone: "good" },
+          { label: "Est. Cost", value: "$950 / mo", tone: "good" },
+        ],
+        nodes: [
+          { id: "pos", label: "Card Swipes", sublabel: "2k TPS", kind: "client", x: 14, y: 50, status: "active" },
+          { id: "k", label: "Kafka (12 parts)", sublabel: "acks=all", kind: "queue", x: 42, y: 50, status: "success" },
+          { id: "flk", label: "Flink Fraud", sublabel: "10m velocity", kind: "worker", x: 70, y: 30, status: "success", badge: "12ms" },
+          { id: "red", label: "Redis Features", sublabel: "Card history", kind: "cache", x: 92, y: 30, status: "success" },
+          { id: "led", label: "Iceberg Ledger", sublabel: "ACID audit", kind: "database", x: 74, y: 74, status: "success" },
+        ],
+        edges: [
+          { id: "e1", from: "pos", to: "k", label: "tx_id", active: true, variant: "fast", packets: 2 },
+          { id: "e2", from: "k", to: "flk", label: "acct_id", active: true, variant: "fast", packets: 2 },
+          { id: "e3", from: "flk", to: "red", label: "Feature GET", active: true, variant: "normal", packets: 1 },
+          { id: "e4", from: "k", to: "led", label: "MERGE tx_id", active: true, variant: "fast", packets: 2 },
+        ],
+      },
+      {
+        label: "National (25k TPS)",
+        scale: "25,000 TPS · National Network",
+        summary: "Scale to 36 Kafka partitions and 24 Flink slots; RocksDB holds 24h rolling card features locally with async Redis sync.",
+        metrics: [
+          { label: "Card Swipes", value: "25,000 TPS", tone: "good" },
+          { label: "Fraud p99", value: "19 ms", tone: "good" },
+          { label: "Double Posts", value: "0 (ACID)", tone: "good" },
+          { label: "Est. Cost", value: "$2,900 / mo", tone: "neutral" },
+        ],
+        nodes: [
+          { id: "pos", label: "National POS", sublabel: "25k TPS", kind: "client", x: 14, y: 50, status: "active" },
+          { id: "k", label: "Kafka (36 parts)", sublabel: "Multi-AZ", kind: "queue", x: 42, y: 50, status: "success", badge: "36 parts" },
+          { id: "flk", label: "Flink (24 slots)", sublabel: "RocksDB + ML", kind: "worker", x: 70, y: 30, status: "success", badge: "19ms" },
+          { id: "red", label: "Redis Cluster", sublabel: "Velocity cache", kind: "cache", x: 92, y: 30, status: "success" },
+          { id: "led", label: "Iceberg Ledger", sublabel: "7-yr snapshots", kind: "database", x: 74, y: 74, status: "success" },
+        ],
+        edges: [
+          { id: "e1", from: "pos", to: "k", label: "25k/s", active: true, variant: "fast", packets: 3 },
+          { id: "e2", from: "k", to: "flk", label: "Ordered", active: true, variant: "fast", packets: 3 },
+          { id: "e3", from: "flk", to: "red", label: "Async sync", active: true, variant: "normal", packets: 2 },
+          { id: "e4", from: "k", to: "led", label: "Idempotent", active: true, variant: "fast", packets: 3 },
+        ],
+      },
+      {
+        label: "Peak (100k TPS)",
+        scale: "100,000 TPS · Black Friday / Payroll",
+        summary: "96 Kafka partitions, 64 Flink slots, and hourly Iceberg compaction sustain 100k TPS under 30ms with zero duplicate ledger entries.",
+        metrics: [
+          { label: "Card Swipes", value: "100,000 TPS", tone: "good" },
+          { label: "Fraud p99", value: "26 ms (<30ms)", tone: "good" },
+          { label: "Double Posts", value: "0 (ACID)", tone: "good" },
+          { label: "Est. Cost", value: "$6,400 / mo", tone: "warn" },
+        ],
+        nodes: [
+          { id: "pos", label: "Global Peak", sublabel: "100k TPS", kind: "client", x: 14, y: 50, status: "active" },
+          { id: "k", label: "Kafka (96 parts)", sublabel: "acks=all", kind: "queue", x: 42, y: 50, status: "success", badge: "96 parts" },
+          { id: "flk", label: "Flink (64 slots)", sublabel: "Circuit breaker", kind: "worker", x: 70, y: 30, status: "success", badge: "26ms p99" },
+          { id: "red", label: "Redis Sharded", sublabel: "Hot features", kind: "cache", x: 92, y: 30, status: "success" },
+          { id: "led", label: "Iceberg + Audit", sublabel: "Time travel", kind: "database", x: 74, y: 74, status: "success", badge: "Zero Dupes" },
+        ],
+        edges: [
+          { id: "e1", from: "pos", to: "k", label: "100k/s", active: true, variant: "fast", packets: 4 },
+          { id: "e2", from: "k", to: "flk", label: "acct_id", active: true, variant: "fast", packets: 4 },
+          { id: "e3", from: "flk", to: "red", label: "Sub-5ms", active: true, variant: "fast", packets: 3 },
+          { id: "e4", from: "k", to: "led", label: "ACID MERGE", active: true, variant: "fast", packets: 3 },
+        ],
+      },
+    ],
+    relatedLessonSlug: "idempotency-exactly-once",
+  },
   {
     id: "bp-realtime-ride",
     title: "Real-Time Ride & Delivery Event Pipeline",
@@ -1232,114 +2291,561 @@ export const BLUEPRINTS: Blueprint[] = [
     failureMode: "Hot partition key (single noisy tenant) saturates 1 Kafka partition; use random/round-robin partitioning for stateless logs.",
     relatedLessonSlug: "partitions-and-consumer-lag",
   },
+
 ];
 
 export const CHEATSHEETS: Cheatsheet[] = [
+  // ── BY MODULE (6 Modules) ─────────────────────────────────
   {
-    id: "cs-formats",
+    id: "cs-mod-01",
     title: "Storage & File Formats",
     category: "Storage",
-    summary: "Quick comparison of row vs. columnar vs. lakehouse table formats.",
-    columns: ["Format", "Orientation", "Predicate Pushdown", "ACID / Time Travel", "Best For"],
+    group: "module",
+    badgeLabel: "MODULE 01",
+    metaText: "5 lessons",
+    summary: "Row vs. columnar layouts, Parquet footers, hidden partitioning, compaction, and Iceberg ACID snapshots.",
+    columns: ["Format / Pattern", "Layout", "Predicate Pushdown", "ACID / Snapshots", "Best For"],
     rows: [
       ["CSV / JSON", "Row-major", "None (full scan)", "No", "Human inspection, tiny payloads"],
-      ["Avro", "Row-major (binary)", "Minimal", "No", "Kafka event streaming & schemas"],
-      ["Parquet", "Columnar", "Min/Max + Bloom", "No (file-level only)", "Analytics & lakehouse data files"],
-      ["Iceberg / Delta", "Columnar (Parquet)", "Partition + File + RowGroup", "Yes (Snapshots)", "Production data lakes & warehouses"],
+      ["Avro", "Row-major (binary)", "Minimal", "No", "Kafka event streaming & Schema Registry"],
+      ["Parquet", "Columnar (128 MB Row Groups)", "Min/Max + Bloom", "File-level only", "Analytics & lakehouse data files"],
+      ["Iceberg / Delta", "Columnar + Manifests", "Partition + File + RowGroup", "Yes (Time Travel)", "Production data lakes & concurrent writes"],
+    ],
+    gotcha: "Writing thousands of <1 MB Parquet files destroys query speed because S3 LIST/HEAD/footer reads dominate. Compact asynchronously to 128–512 MB.",
+    relatedLessonSlug: "row-vs-columnar",
+    progression: {
+      title: "From raw CSV to ACID Lakehouse",
+      subtitle: "Adopt each layer as data volume and concurrency grow.",
+      steps: [
+        { num: "01", title: "Row-major", detail: "CSV/JSON for tiny payloads or OLTP." },
+        { num: "02", title: "Columnar", detail: "Parquet projects only needed columns." },
+        { num: "03", title: "Partitioned", detail: "Skip entire date/region folders." },
+        { num: "04", title: "Compacted", detail: "Bin-pack tiny files to 256 MB." },
+        { num: "05", title: "ACID Snapshots", detail: "Iceberg/Delta for atomic commits." },
+      ],
+    },
+    sections: [
+      {
+        lessonTitle: "Row vs. Columnar (CSV vs. Parquet)",
+        lessonSlug: "row-vs-columnar",
+        cards: [
+          {
+            title: "WHICH ONE",
+            table: {
+              headers: ["", "CSV / JSON (ROW)", "PARQUET (COLUMNAR)"],
+              rows: [
+                ["Scan", "100% of columns", "Projected columns only"],
+                ["Metadata", "None", "Footer byte offsets + stats"],
+                ["Compression", "Generic (gzip)", "5–10x (RLE + Dictionary + Zstd)"],
+                ["Best for", "OLTP / tiny payloads", "OLAP & data lakes"],
+              ],
+            },
+            callout: { tone: "tip", text: "Analytical queries usually touch 1–5 columns out of 50+. Column projection cuts I/O by 95%+." },
+            seeSteps: [
+              { label: "step 2", href: "/lesson/row-vs-columnar?step=2" },
+              { label: "step 4", href: "/lesson/row-vs-columnar?step=4" },
+            ],
+          },
+          {
+            title: "HOW PARQUET SKIPS BYTES",
+            bullets: [
+              "Read Footer first: a single 64 KB HTTP Range GET maps every Row Group & Column Chunk.",
+              "Column Projection: issue Range GETs only for the columns in SELECT / WHERE.",
+              "Avoid SELECT * on wide 200-column tables—it forces 200 separate chunk reads.",
+            ],
+            callout: { tone: "warn", text: "Point lookups (WHERE id = 123 with SELECT *) are slower on Parquet than Postgres." },
+            seeSteps: [
+              { label: "step 3", href: "/lesson/row-vs-columnar?step=3" },
+              { label: "step 5", href: "/lesson/row-vs-columnar?step=5" },
+            ],
+          },
+          {
+            title: "COMPACTION & PARTITIONING",
+            orderedSteps: [
+              "Partition on low-cardinality filters like days(event_ts) (<10k folders).",
+              "Cluster/sort inside files on high-cardinality keys like tenant_id or user_id.",
+              "Run async Iceberg rewrite_data_files to merge <1 MB files into 256 MB.",
+            ],
+            callout: { tone: "tip", text: "Target 128–512 MB Parquet files and 128 MB Row Groups." },
+            seeSteps: [
+              { label: "Partitioning", href: "/lesson/partitioning-and-pruning?step=2" },
+              { label: "Small files", href: "/lesson/small-file-problem?step=3" },
+            ],
+          },
+        ],
+      },
     ],
     formulas: [
-      { label: "Target Parquet File Size", value: "256 MB – 512 MB (avoids small-file LIST overhead)" },
-      { label: "Target Row Group Size", value: "128 MB (sweet spot for S3 Range GETs)" },
+      { label: "Target Parquet File Size", value: "128 MB – 512 MB (avoids S3 LIST overhead)" },
+      { label: "Partition Rule", value: "If a partition holds <128 MB, coarsen granularity (hour → day)" },
+    ],
+    snippets: [
+      {
+        label: "Iceberg Bin-Pack Compaction",
+        code: "CALL prod.system.rewrite_data_files(\n  table => 'events',\n  options => map('target-file-size-bytes', '268435456')\n);",
+      },
     ],
   },
   {
-    id: "cs-joins",
-    title: "Distributed Join Strategies",
+    id: "cs-mod-02",
+    title: "Distributed Compute",
     category: "Compute",
-    summary: "How Spark & Trino choose between Broadcast, Shuffle Hash, and Sort-Merge.",
-    columns: ["Strategy", "Network Shuffle", "Memory Requirement", "When to Use"],
+    group: "module",
+    badgeLabel: "MODULE 02",
+    metaText: "5 lessons",
+    summary: "Query plans (CBO/AQE), narrow vs. wide shuffles, Broadcast vs. Sort-Merge joins, salting, and disk spill.",
+    columns: ["Strategy / Concept", "Network Shuffle", "Memory Requirement", "When to Use"],
     rows: [
-      ["Broadcast Hash Join", "Small table only", "Small table must fit in Worker RAM", "Fact (TB) ⋈ Dim (< 100 MB)"],
+      ["Broadcast Hash Join", "Small table only", "Small table fits in Worker RAM", "Fact (TB) ⋈ Dim (< 50–100 MB)"],
       ["Shuffle Hash Join", "Both tables", "1 partition of build side in RAM", "Medium ⋈ Medium (unsorted)"],
-      ["Sort-Merge Join", "Both tables + Sort", "Low (can spill to disk)", "Large (TB) ⋈ Large (TB)"],
+      ["Sort-Merge Join", "Both tables + Sort", "Low (spills safely to disk)", "Large (TB) ⋈ Large (TB)"],
+      ["2-Stage Key Salting", "Spread across K tasks", "Even across executors", "Hot merchant / NULL key skew"],
+    ],
+    gotcha: "Increasing shuffle.partitions does NOT fix data skew — all rows with the same hot key still hash to 1 single partition. Use AQE skewJoin or salting.",
+    relatedLessonSlug: "broadcast-vs-sort-merge-join",
+    progression: {
+      title: "From slow shuffles to balanced execution",
+      subtitle: "Eliminate network I/O first, then tame skew and disk spill.",
+      steps: [
+        { num: "01", title: "Query Plan", detail: "CBO + AQE pick join & shuffle order." },
+        { num: "02", title: "Map-Side Agg", detail: "Pre-aggregate before network shuffle." },
+        { num: "03", title: "Broadcast Join", detail: "Send small dim (<50 MB) to all nodes." },
+        { num: "04", title: "Salt Skew", detail: "Split hot keys across K executors." },
+        { num: "05", title: "Avoid Spill", detail: "Size partitions to fit executor RAM." },
+      ],
+    },
+    sections: [
+      {
+        lessonTitle: "Broadcast vs. Sort-Merge Join & Skew",
+        lessonSlug: "broadcast-vs-sort-merge-join",
+        cards: [
+          {
+            title: "WHICH JOIN",
+            table: {
+              headers: ["", "BROADCAST HASH", "SORT-MERGE"],
+              rows: [
+                ["Shuffle", "Small table only", "Both tables shuffled + sorted"],
+                ["Memory", "Build side fits in RAM", "Low (spills safely to disk)"],
+                ["Scale", "Fact (TB) ⋈ Dim (<50 MB)", "TB ⋈ TB"],
+              ],
+            },
+            callout: { tone: "tip", text: "Broadcasting a 20 MB dimension avoids shuffling 500 GB of fact rows across the network." },
+            seeSteps: [
+              { label: "step 2", href: "/lesson/broadcast-vs-sort-merge-join?step=2" },
+              { label: "step 3", href: "/lesson/broadcast-vs-sort-merge-join?step=3" },
+            ],
+          },
+          {
+            title: "FIXING 99% STRAGGLER SKEW",
+            bullets: [
+              "Filter out NULL or dummy (-1) keys before joining.",
+              "Enable Spark AQE (spark.sql.adaptive.skewJoin.enabled = true).",
+              "For extreme hot keys (mega-merchant), salt the key (0..15) for 2-stage aggregation.",
+            ],
+            callout: { tone: "warn", text: "Raising shuffle.partitions never fixes a single hot key—all matching rows still land on 1 task." },
+            seeSteps: [
+              { label: "Skew step 1", href: "/lesson/data-skew-and-salting?step=1" },
+              { label: "Salting", href: "/lesson/data-skew-and-salting?step=2" },
+            ],
+          },
+          {
+            title: "PREVENTING DISK SPILL",
+            orderedSteps: [
+              "Target ~128 MB per shuffle partition so each task fits in executor heap.",
+              "Use groupBy().agg() instead of groupByKey() to enable map-side combine.",
+              "Partition window functions (OVER PARTITION BY) so 1 node doesn't sort all rows.",
+            ],
+            seeSteps: [
+              { label: "Spill", href: "/lesson/memory-vs-disk-spill?step=2" },
+            ],
+          },
+        ],
+      },
     ],
     formulas: [
-      { label: "Spark Broadcast Threshold", value: "spark.sql.autoBroadcastJoinThreshold = 10MB (often tuned to 50–100MB)" },
-      { label: "Skew Rule of Thumb", value: "If max_partition > 3x median_partition → Enable AQE or Salt keys" },
+      { label: "Broadcast Threshold", value: "spark.sql.autoBroadcastJoinThreshold = 10MB–50MB" },
+      { label: "Skew Rule", value: "If max_partition > 3x median_partition → Enable AQE or Salt" },
     ],
   },
   {
-    id: "cs-oltp-olap",
-    title: "OLTP vs. OLAP vs. Streaming",
-    category: "Architecture",
-    summary: "Choosing the right engine for the workload.",
-    columns: ["System Type", "Examples", "Access Pattern", "Latency", "Concurrency"],
-    rows: [
-      ["OLTP", "Postgres, MySQL", "Point reads/writes by PK", "1–10 ms", "10,000+ QPS"],
-      ["OLAP", "Snowflake, ClickHouse, DuckDB", "Columnar scans & GROUP BY", "0.2–10 s", "10–500 QPS"],
-      ["Stream", "Kafka + Flink", "Continuous stateful windows", "10–500 ms", "Millions msg/s"],
-    ],
-  },
-  {
-    id: "cs-napkin",
-    title: "Data Engineering Napkin Math",
-    category: "Interviews",
-    summary: "Numbers worth memorizing for architecture interviews and capacity planning.",
-    columns: ["Metric", "Typical Value", "Implication"],
-    rows: [
-      ["S3 Standard Storage", "~$23 / TB / month", "Storage is cheap; scans & compute dominate bills"],
-      ["S3 GET / LIST Request", "~20–50 ms overhead", "10,000 tiny files = minutes wasted just opening files"],
-      ["Parquet + Zstd Compression", "5x – 10x smaller than CSV", "1 TB raw JSON ≈ 120–200 GB Parquet"],
-      ["1 GB/s Network NIC", "~8 Gbps", "Shuffling 100 GB takes ≥ 100s on a single link"],
-    ],
-    formulas: [
-      { label: "Daily Volume", value: "events/sec × 86,400 × avg_bytes = daily raw bytes" },
-      { label: "Kafka Partitions", value: "target_throughput / single_partition_throughput (usually 10–30 MB/s)" },
-    ],
-  },
-  {
-    id: "cs-streaming",
-    title: "Streaming, Kafka & Watermarks",
+    id: "cs-mod-03",
+    title: "Streaming & Ingestion",
     category: "Streaming",
-    summary: "Delivery guarantees, partition sizing, and late-data handling in Kafka & Flink.",
+    group: "module",
+    badgeLabel: "MODULE 03",
+    metaText: "5 lessons",
+    summary: "Batch vs. micro-batch vs. Flink, Debezium WAL CDC, Kafka partitions, watermarks, and idempotent sinks.",
     columns: ["Concept", "Guarantee / Rule", "Production Setting"],
     rows: [
-      ["Producer Durability", "No lost acked messages", "acks=all, min.insync.replicas=2, enable.idempotence=true"],
-      ["Consumer Rebalancing", "Avoid stop-the-world pauses", "CooperativeStickyAssignor"],
-      ["Watermarks", "Track event-time progress", "WATERMARK FOR ts AS ts - INTERVAL '5' MINUTES"],
-      ["Poison Pill Handling", "Never crash-loop the consumer", "Dead Letter Queue (DLQ) + Circuit Breaker (>5% error rate)"],
+      ["Producer Durability", "Zero lost acked events", "acks=all, min.insync.replicas=2, enable.idempotence=true"],
+      ["Log-Based CDC", "~1% DB load + captures DELETEs", "Debezium pgoutput + heartbeat table"],
+      ["Consumer Parallelism", "1 active pod per partition", "Partitions >= peak consumer pod count"],
+      ["Watermarks", "Bound late-event window state", "WATERMARK FOR ts AS ts - INTERVAL '5' MINUTES"],
+    ],
+    gotcha: "A stalled Debezium replication slot prevents Postgres from recycling WAL segments, filling primary disk to 100%. Always set max_slot_wal_keep_size and monitor lag.",
+    relatedLessonSlug: "watermarks-late-data",
+    progression: {
+      title: "From polling DBs to exactly-once streams",
+      subtitle: "Capture every change cleanly, handle late events, and write idempotently.",
+      steps: [
+        { num: "01", title: "WAL CDC", detail: "Debezium reads Postgres log (~1% CPU)." },
+        { num: "02", title: "Partitioned Log", detail: "1 active consumer per Kafka partition." },
+        { num: "03", title: "Watermarks", detail: "Hold windows open for late mobile data." },
+        { num: "04", title: "Idempotent Sink", detail: "MERGE ON tx_id prevents double-posts." },
+      ],
+    },
+    sections: [
+      {
+        lessonTitle: "CDC, Watermarks & Idempotent Sinks",
+        lessonSlug: "idempotency-exactly-once",
+        cards: [
+          {
+            title: "POLLING VS. LOG CDC",
+            table: {
+              headers: ["", "SQL POLLING", "LOG-BASED CDC"],
+              rows: [
+                ["DB Load", "Heavy index scans", "~1% sequential WAL read"],
+                ["Hard DELETEs", "Missed silently", "Captured with before/after"],
+                ["Ordering", "Timestamp ties", "Exact LSN commit order"],
+              ],
+            },
+            callout: { tone: "warn", text: "Always set max_slot_wal_keep_size on Postgres so a stalled connector cannot fill disk." },
+            seeSteps: [
+              { label: "CDC step 1", href: "/lesson/change-data-capture?step=1" },
+              { label: "CDC step 2", href: "/lesson/change-data-capture?step=2" },
+            ],
+          },
+          {
+            title: "WATERMARKS & LATE EVENTS",
+            bullets: [
+              "Use Event Time (when the user clicked/swiped), never Processing Time.",
+              "Set bounded out-of-orderness: WATERMARK FOR ts AS ts - INTERVAL '5' MINUTE.",
+              "Watch idle partitions—an idle shard can stall the global watermark.",
+            ],
+            seeSteps: [
+              { label: "Watermark", href: "/lesson/watermarks-late-data?step=2" },
+              { label: "Idle shard", href: "/lesson/watermarks-late-data?step=3" },
+            ],
+          },
+          {
+            title: "ZERO DOUBLE-POSTS ON RETRY",
+            orderedSteps: [
+              "Accept at-least-once Kafka delivery (retries are normal on crashes).",
+              "Attach a deterministic tx_id / event_id at the producer.",
+              "Execute partition-pruned MERGE ON target.tx_id = src.tx_id at the sink.",
+            ],
+            callout: { tone: "tip", text: "At-least-once + Idempotent Sink is simpler and faster than distributed 2PC." },
+            seeSteps: [
+              { label: "Idempotency", href: "/lesson/idempotency-exactly-once?step=2" },
+            ],
+          },
+        ],
+      },
     ],
     formulas: [
-      { label: "Consumer Parallelism Limit", value: "Max active consumers in a group = number of topic partitions" },
-      { label: "RocksDB State Bound", value: "Window state TTL ≈ window_size + allowed_lateness" },
+      { label: "Kafka Partition Count", value: "max(target_MB_s / partition_MB_s, max_consumer_pods)" },
+      { label: "Effective Exactly-Once", value: "At-least-once Kafka + Idempotent MERGE on tx_id" },
     ],
     snippets: [
       {
         label: "Flink SQL Bounded Watermark",
-        code: "CREATE TABLE events (\n  order_id STRING,\n  event_ts TIMESTAMP(3),\n  WATERMARK FOR event_ts AS event_ts - INTERVAL '5' MINUTE\n) WITH ('connector' = 'kafka');",
+        code: "CREATE TABLE events (\n  tx_id STRING,\n  event_ts TIMESTAMP(3),\n  WATERMARK FOR event_ts AS event_ts - INTERVAL '5' MINUTE\n) WITH ('connector' = 'kafka');",
       },
     ],
   },
   {
-    id: "cs-orchestration",
-    title: "Orchestration, dbt & Data Quality",
-    category: "Orchestration",
-    summary: "Idempotent backfills, incremental merges, and schema contracts.",
-    columns: ["Pattern", "Why It Matters", "Implementation"],
+    id: "cs-mod-04",
+    title: "Warehousing & Modeling",
+    category: "Modeling",
+    group: "module",
+    badgeLabel: "MODULE 04",
+    metaText: "4 lessons",
+    summary: "OLTP vs. OLAP engines, Silver Star Schema vs. Gold OBT, partition-pruned incremental MERGE, and SCD Type 2.",
+    columns: ["Pattern", "Read Speed", "Update Cost", "Best Layer"],
     rows: [
-      ["Logical Date (ds)", "Safe parallel backfills", "Filter WHERE dt = '{{ ds }}' instead of NOW()"],
-      ["Partition-Pruned MERGE", "95%+ lower warehouse scan cost", "dbt incremental_predicates + 3-day lookback"],
-      ["SCD Type 2", "Point-in-time historical truth", "Half-open [valid_from, valid_to) intervals"],
-      ["Schema Contracts", "Stop P0 downstream breaks", "CI Schema Registry check (BACKWARD_TRANSITIVE)"],
+      ["OLTP (Postgres)", "1–10 ms point lookup", "Row-level ACID", "App transactions"],
+      ["Star Schema", "Fast (small dim joins)", "Update 1 dim row", "Silver governed layer"],
+      ["One Big Table (OBT)", "Fastest (zero joins)", "Rewrite affected partitions", "Gold BI dashboards"],
+      ["SCD Type 2", "Exact point-in-time", "Append new [from, to) row", "Regulatory / financial history"],
     ],
-    formulas: [
-      { label: "Incremental Scan Ratio", value: "lookback_days / total_history_days (e.g., 3 / 1095 = 0.27%)" },
+    gotcha: "Running a dbt incremental MERGE without `incremental_predicates` on the date partition scans the entire multi-TB target table every night.",
+    relatedLessonSlug: "star-schema-vs-obt",
+    progression: {
+      title: "From raw tables to governed BI marts",
+      subtitle: "Separate OLTP from OLAP, model cleanly in Silver, and serve fast in Gold.",
+      steps: [
+        { num: "01", title: "Bronze Raw", detail: "Immutable append-only ingestion." },
+        { num: "02", title: "Silver Star", detail: "Normalized Facts + SCD2 Dimensions." },
+        { num: "03", title: "Pruned MERGE", detail: "3-day lookback cuts 99% scan." },
+        { num: "04", title: "Gold OBT", detail: "Zero-join wide marts for BI." },
+      ],
+    },
+    sections: [
+      {
+        lessonTitle: "Star Schema vs. OBT & SCD Type 2",
+        lessonSlug: "star-schema-vs-obt",
+        cards: [
+          {
+            title: "STAR SCHEMA VS. OBT",
+            table: {
+              headers: ["", "STAR SCHEMA (SILVER)", "ONE BIG TABLE (GOLD)"],
+              rows: [
+                ["Joins", "Fact ⋈ small Dims", "Zero runtime joins"],
+                ["Dim Updates", "Update 1 row", "Rewrite affected partitions"],
+                ["BI Speed", "Fast", "Fastest (single scan)"],
+              ],
+            },
+            seeSteps: [
+              { label: "Star vs OBT", href: "/lesson/star-schema-vs-obt?step=2" },
+            ],
+          },
+          {
+            title: "INCREMENTAL MERGE GUARDRAILS",
+            bullets: [
+              "Use a 3-day sliding lookback to capture late refunds/updates.",
+              "Add incremental_predicates on the partition column so MERGE prunes target partitions.",
+              "Never run accidental full-refresh on multi-TB core tables.",
+            ],
+            callout: { tone: "tip", text: "Partition-pruned 3-day MERGE typically cuts nightly warehouse cost by 95%+." },
+            seeSteps: [
+              { label: "Merge step 2", href: "/lesson/incremental-merges?step=2" },
+            ],
+          },
+          {
+            title: "SCD TYPE 2 POINT-IN-TIME",
+            orderedSteps: [
+              "Track historical dimension changes with valid_from and valid_to.",
+              "Join using half-open intervals: tx.ts >= valid_from AND tx.ts < COALESCE(valid_to, '9999-12-31').",
+              "Keep high-churn columns (last_seen_at) out of SCD2 to avoid row explosion.",
+            ],
+            seeSteps: [
+              { label: "SCD2 step 2", href: "/lesson/scd-type-2?step=2" },
+            ],
+          },
+        ],
+      },
     ],
     snippets: [
       {
-        label: "dbt Incremental Config",
-        code: "{{ config(\n  materialized='incremental',\n  unique_key='order_id',\n  incremental_strategy='merge',\n  incremental_predicates=[\"DBT_INTERNAL_DEST.order_date >= DATEADD(day, -3, CURRENT_DATE)\"]\n) }}",
+        label: "SCD Type 2 Half-Open Point-in-Time Join",
+        code: "SELECT t.*, d.address\nFROM transactions t\nJOIN dim_customer_scd2 d\n  ON t.customer_id = d.customer_id\n AND t.tx_ts >= d.valid_from\n AND t.tx_ts < COALESCE(d.valid_to, TIMESTAMP '9999-12-31');",
       },
+    ],
+  },
+  {
+    id: "cs-mod-05",
+    title: "Orchestration & Quality",
+    category: "Orchestration",
+    group: "module",
+    badgeLabel: "MODULE 05",
+    metaText: "3 lessons",
+    summary: "Logical date (`ds`) backfills, Schema Registry contracts in CI, Dead Letter Queues, and circuit breakers.",
+    columns: ["Pattern", "Failure Prevented", "Implementation"],
+    rows: [
+      ["Logical Date (ds)", "Backfill corrupting today's data", "Filter WHERE dt = '{{ ds }}' instead of NOW()"],
+      ["Schema Registry CI", "Upstream rename crashing 14 models", "BACKWARD_TRANSITIVE check in PR CI"],
+      ["Dead Letter Queue", "1 poison-pill JSON crash-looping", "Route invalid payloads to <topic>.dlq"],
+      ["Circuit Breaker", "Systemic bad deploy flooding DLQ", "Trip consumer if error rate > 5%"],
+    ],
+    gotcha: "Never use `CURRENT_DATE()` or `datetime.now()` inside a batch transform—re-running yesterday's failed DAG will overwrite yesterday with today's data.",
+    relatedLessonSlug: "dag-dependencies-backfills",
+    progression: {
+      title: "Reliable scheduling & data contracts",
+      subtitle: "Make backfills deterministic, catch schema breaks in CI, and isolate bad records.",
+      steps: [
+        { num: "01", title: "Logical Date (ds)", detail: "Deterministic partition overwrites." },
+        { num: "02", title: "Schema CI Gate", detail: "Block breaking renames before deploy." },
+        { num: "03", title: "DLQ Isolation", detail: "Route poison pills out of main stream." },
+        { num: "04", title: "Circuit Breaker", detail: "Halt if error rate spikes > 5%." },
+      ],
+    },
+    sections: [
+      {
+        lessonTitle: "Backfills, Contracts & DLQs",
+        lessonSlug: "dag-dependencies-backfills",
+        cards: [
+          {
+            title: "SAFE PARALLEL BACKFILLS",
+            bullets: [
+              "Always parameterize queries by logical execution date (ds), never NOW().",
+              "Write atomically to the target partition (INSERT OVERWRITE / REPLACE WHERE).",
+              "14-day backfills can run concurrently in minutes with zero race conditions.",
+            ],
+            seeSteps: [
+              { label: "Anti-pattern", href: "/lesson/dag-dependencies-backfills?step=1" },
+              { label: "ds Param", href: "/lesson/dag-dependencies-backfills?step=2" },
+            ],
+          },
+          {
+            title: "SCHEMA CONTRACTS IN CI",
+            bullets: [
+              "Run Schema Registry BACKWARD_TRANSITIVE checks in PR CI.",
+              "Add new fields alongside old ones with a deprecation window.",
+              "Never drop or rename a column in place.",
+            ],
+            callout: { tone: "warn", text: "Unchecked renames turn a 2-minute backend refactor into a 3 AM P0 data outage." },
+            seeSteps: [
+              { label: "Contracts", href: "/lesson/schema-evolution-data-contracts?step=2" },
+            ],
+          },
+          {
+            title: "DLQ + CIRCUIT BREAKER",
+            orderedSteps: [
+              "Validate payloads at the consumer boundary.",
+              "Route single malformed JSON ('poison pill') to <topic>.dlq so valid traffic flows.",
+              "Trip a circuit breaker and page on-call if error rate exceeds 5%.",
+            ],
+            seeSteps: [
+              { label: "DLQ", href: "/lesson/dlq-and-circuit-breakers?step=2" },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "cs-mod-06",
+    title: "End-to-End Pipelines",
+    category: "Architecture",
+    group: "module",
+    badgeLabel: "MODULE 06",
+    metaText: "4 lessons",
+    summary: "Real-time fraud/surge hot+cold paths, medallion lakehouses, zero-downtime migrations, and warehouse FinOps.",
+    columns: ["Architecture", "Hot Path / SLA", "Cold / Audit Path", "Key Guardrail"],
+    rows: [
+      ["Real-Time Ride / Fraud", "Flink → Redis (<30ms)", "Iceberg S3 (5m–15m)", "Key Kafka by H3 cell or account_id"],
+      ["Medallion Lakehouse", "Bronze raw append", "Silver Star → Gold OBT", "Idempotent MERGE + dbt tests"],
+      ["Zero-Downtime Migration", "Dual-write + BI alias", "7-day hash parity diff", "Keep legacy warm 14 days for rollback"],
+      ["Warehouse FinOps", "60s auto-suspend", "Cluster by (dt, tenant_id)", "Block SELECT * & unpruned MERGE"],
+    ],
+    gotcha: "Serving 50k QPS app lookups directly from Snowflake or Iceberg causes timeouts and huge bills—always split hot serving (Redis/Dynamo) from analytical scans.",
+    relatedLessonSlug: "finops-cutting-warehouse-costs",
+    progression: {
+      title: "Production architectures & FinOps",
+      subtitle: "Combine real-time serving with governed lakehouses and disciplined cost controls.",
+      steps: [
+        { num: "01", title: "Hot + Cold Split", detail: "Redis (<5ms) + Iceberg (PB)." },
+        { num: "02", title: "Medallion Flow", detail: "Bronze → Silver Star → Gold OBT." },
+        { num: "03", title: "Shadow Parity", detail: "7-day hash diffs before cutover." },
+        { num: "04", title: "FinOps Pruning", detail: "60s suspend + clustering keys." },
+      ],
+    },
+    sections: [
+      {
+        lessonTitle: "Whole Systems & Cost Control",
+        lessonSlug: "finops-cutting-warehouse-costs",
+        cards: [
+          {
+            title: "WHICH PATH FOR WHICH SLA",
+            table: {
+              headers: ["", "HOT SERVING", "ANALYTICAL LAKE"],
+              rows: [
+                ["Latency", "< 30 ms", "1–15 min freshness"],
+                ["Store", "Redis / DynamoDB", "Iceberg + S3"],
+                ["Workload", "Fraud score / surge", "BI, ML training, audits"],
+              ],
+            },
+            seeSteps: [
+              { label: "Ride/Fraud", href: "/lesson/realtime-ride-delivery-pipeline?step=2" },
+            ],
+          },
+          {
+            title: "ZERO-DOWNTIME MIGRATION",
+            orderedSteps: [
+              "Dual-write ingestion to Legacy and New Warehouse.",
+              "Backfill historical partitions cleanly.",
+              "Run 7-day automated row-count & hash parity diffs.",
+              "Flip BI alias with 10-second rollback ready.",
+            ],
+            seeSteps: [
+              { label: "Migration", href: "/lesson/zero-downtime-migration?step=2" },
+            ],
+          },
+          {
+            title: "CUTTING WAREHOUSE BILLS 60%",
+            bullets: [
+              "Set 60s auto-suspend and separate BI from heavy ETL warehouses.",
+              "Cluster large tables by (dt, tenant_id) to prune 98% of micro-partitions.",
+              "Audit query_history weekly for SELECT * and unpruned MERGEs.",
+            ],
+            callout: { tone: "tip", text: "Auto-suspend + incremental MERGE + clustering routinely cut compute spend by 50–70%." },
+            seeSteps: [
+              { label: "FinOps", href: "/lesson/finops-cutting-warehouse-costs?step=2" },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+
+  // ── ACROSS THE COURSE (4 Cross-Cutting References) ────────
+  {
+    id: "cs-numbers",
+    title: "Numbers to know",
+    category: "Math",
+    group: "course",
+    badgeLabel: "ACROSS THE COURSE",
+    summary: "Latencies, sizes, compression ratios, and throughput thresholds for sizing and interviews.",
+    columns: ["Metric", "Typical Value", "Engineering Implication"],
+    rows: [
+      ["1M rows (1 KB each)", "~1 GB raw → ~150 MB Parquet", "Fits easily on 1 laptop/node (DuckDB / Polars)"],
+      ["1B rows (1 KB each)", "~1 TB raw → ~150 GB Parquet", "Requires distributed compute (Spark / Trino / WH)"],
+      ["1 Day in seconds", "86,400 s (≈ 10^5 s)", "10,000 events/s ≈ 864M events/day"],
+      ["S3 Standard Storage", "~$23 / TB / month", "Storage is cheap; scans & compute dominate bills"],
+      ["S3 GET / LIST Overhead", "20–50 ms per file", "100k tiny files = minutes wasted just opening files"],
+      ["Kafka Partition Rate", "10–30 MB/s write", "Scale partitions to match peak MB/s & consumer pods"],
+    ],
+    formulas: [
+      { label: "Daily Storage (Parquet)", value: "events/sec × 86,400 × bytes ÷ compression_ratio (5–10x)" },
+      { label: "Kafka Partitions", value: "peak_MB_per_sec ÷ per_partition_MB_per_sec" },
+    ],
+  },
+  {
+    id: "cs-pick",
+    title: "Which one do I pick?",
+    category: "Decisions",
+    group: "course",
+    badgeLabel: "ACROSS THE COURSE",
+    summary: "Storage format, table format, join strategy, and modeling: the deciding questions.",
+    columns: ["Decision", "Choose Option A When…", "Choose Option B When…"],
+    rows: [
+      ["Parquet vs. Avro", "Analytical column scans (OLAP, Iceberg, DuckDB)", "Row-by-row Kafka streaming & Schema Registry"],
+      ["Partition vs. Cluster", "Low-cardinality filter (`dt`, `region`, <10k vals)", "High-cardinality filter (`user_id`, `tenant_id`)"],
+      ["Broadcast vs. Sort-Merge", "Smaller table fits comfortably in RAM (<100 MB)", "Both tables are multi-TB and may spill to disk"],
+      ["Star Schema vs. OBT", "Shared governed dimensions (Silver layer)", "Zero-join fast BI dashboards (Gold layer)"],
+      ["Batch vs. Flink Stream", "15m–24h SLA, heavy joins/backfills", "Sub-second fraud, surge pricing, or alerting"],
+    ],
+  },
+  {
+    id: "cs-failures",
+    title: "Failure modes",
+    category: "Reliability",
+    group: "course",
+    badgeLabel: "ACROSS THE COURSE",
+    summary: "Symptom, root cause, and fix for the classic data pipeline failures.",
+    columns: ["Symptom", "Root Cause", "Production Fix"],
+    rows: [
+      ["Morning BI takes 6 min in planning", "50,000+ tiny <1 MB Parquet files on S3", "Async Iceberg `rewrite_data_files` to 256 MB"],
+      ["199 Spark tasks finish, 1 hangs", "Data skew on hot key (NULL or mega-merchant)", "Enable AQE skewJoin or 2-stage key salting"],
+      ["Scaling Kafka pods leaves lag climbing", "More consumer pods than topic partitions", "Increase topic partitions + CooperativeStickyAssignor"],
+      ["Postgres primary disk hits 100%", "Stalled Debezium slot pinning `pg_wal`", "Set `max_slot_wal_keep_size` + heartbeat table"],
+      ["Double-posted wire transfers on retry", "Blind `INSERT` after at-least-once Kafka retry", "Idempotent `MERGE ON tx_id` + Transactional Outbox"],
+    ],
+  },
+  {
+    id: "cs-interview",
+    title: "Design interview",
+    category: "Interviews",
+    group: "course",
+    badgeLabel: "ACROSS THE COURSE",
+    summary: "The 5 steps of a Data Engineering system design interview and what to nail in each.",
+    columns: ["Phase (45 min)", "Time", "What the Interviewer Checks"],
+    rows: [
+      ["1. Clarify & Napkin Math", "5 min", "Events/sec, daily TB, latency SLA (seconds vs. hours), ACID needs"],
+      ["2. Ingestion & Contracts", "10 min", "CDC vs. API events, Kafka partitioning key, Schema Registry, DLQ"],
+      ["3. Storage & Table Layout", "10 min", "Parquet + Iceberg, partitioning vs. clustering, compaction strategy"],
+      ["4. Compute & Modeling", "10 min", "Flink windows/watermarks or Spark joins/skew, Star vs. OBT, SCD2"],
+      ["5. Failure Modes & FinOps", "10 min", "Backfills (`ds`), idempotent retries, monitoring lag, cost pruning"],
     ],
   },
 ];
