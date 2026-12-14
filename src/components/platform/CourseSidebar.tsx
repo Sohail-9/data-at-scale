@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronRight, Menu, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Menu, RotateCcw, X } from "lucide-react";
 import { CURRICULUM_MODULES, TOTAL_LESSONS } from "@/data/curriculum";
 import { useProgress } from "@/lib/progress";
 
@@ -11,7 +11,8 @@ interface CourseSidebarProps {
 }
 
 export default function CourseSidebar({ activeSlug }: CourseSidebarProps) {
-  const { completed, hydrated, percentage, isCompleted } = useProgress(TOTAL_LESSONS);
+  const { completed, hydrated, percentage, isCompleted, resetProgress } =
+    useProgress(TOTAL_LESSONS);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const activeLessonModuleId =
@@ -40,9 +41,22 @@ export default function CourseSidebar({ activeSlug }: CourseSidebarProps) {
             {hydrated ? `${percentage}%` : "0%"}
           </span>
         </div>
-        <div className="mt-1 text-xl font-mono font-bold text-white">
-          {hydrated ? completed.length : 0}{" "}
-          <span className="text-xs font-normal text-violet-200">/ {TOTAL_LESSONS}</span>
+        <div className="mt-1 flex items-baseline justify-between gap-2">
+          <div className="text-xl font-mono font-bold text-white">
+            {hydrated ? completed.length : 0}{" "}
+            <span className="text-xs font-normal text-violet-200">/ {TOTAL_LESSONS}</span>
+          </div>
+          {hydrated && completed.length > 0 && (
+            <button
+              type="button"
+              onClick={resetProgress}
+              className="inline-flex items-center gap-1 text-[10px] font-mono text-violet-200 hover:text-white cursor-pointer"
+              title="Reset completed lessons"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Reset
+            </button>
+          )}
         </div>
         <div className="mt-2.5 h-2.5 w-full rounded-full bg-white/20 overflow-hidden p-0.5">
           <div

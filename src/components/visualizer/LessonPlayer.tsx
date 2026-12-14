@@ -10,6 +10,7 @@ import {
   Check,
   Clock,
   Code2,
+  Copy,
   Lightbulb,
   Pause,
   Play,
@@ -28,6 +29,23 @@ interface LessonPlayerProps {
   nextLesson?: Lesson;
 }
 
+function renderInlineCode(text: string): React.ReactNode {
+  const parts = text.split(/(`[^`]+`)/g);
+  if (parts.length === 1) return text;
+  return parts.map((part, idx) =>
+    part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
+      <code
+        key={idx}
+        className="px-1.5 py-0.5 mx-0.5 rounded-md bg-[#ede9fe] text-[#5b21b6] font-mono text-[0.85em]"
+      >
+        {part.slice(1, -1)}
+      </code>
+    ) : (
+      part
+    )
+  );
+}
+
 export default function LessonPlayer({
   lesson,
   module,
@@ -36,7 +54,15 @@ export default function LessonPlayer({
 }: LessonPlayerProps) {
   const [stepIndex, setStepIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [playSpeed, setPlaySpeed] = useState<0.5 | 1 | 2>(1);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const { isCompleted, toggleLesson, markCompleted } = useProgress();
+
+  const copyCode = (key: string, code: string) => {
+    navigator.clipboard?.writeText(code);
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey(null), 1500);
+  };
 
   const totalSteps = lesson.steps.length;
   const currentStep = lesson.steps[stepIndex] ?? lesson.steps[0];
@@ -74,6 +100,7 @@ export default function LessonPlayer({
 
   useEffect(() => {
     if (!isPlaying) return;
+    const delayMs = playSpeed === 0.5 ? 7000 : playSpeed === 2 ? 2400 : 4500;
     const timer = window.setInterval(() => {
       setStepIndex((prev) => {
         if (prev >= totalSteps - 1) {
@@ -82,9 +109,9 @@ export default function LessonPlayer({
         }
         return prev + 1;
       });
-    }, 2600);
+    }, delayMs);
     return () => window.clearInterval(timer);
-  }, [isPlaying, totalSteps]);
+  }, [isPlaying, playSpeed, totalSteps]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -253,6 +280,16 @@ export default function LessonPlayer({
                       </>
                     )}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPlaySpeed((s) => (s === 1 ? 0.5 : s === 0.5 ? 2 : 1))
+                    }
+                    className="clay-btn px-2.5 py-1.5 text-[11px] font-mono font-bold text-[#5b21b6] cursor-pointer"
+                    title="Cycle playback speed"
+                  >
+                    {playSpeed}x
+                  </button>
                 </div>
               </div>
 
@@ -303,6 +340,10 @@ export default function LessonPlayer({
                     );
                   })}
                 </div>
+                <div className="mt-3 pt-2.5 border-t border-[#4a4263]/10 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[#6a608a]">
+                  <span>← → Step · Space Play/Pause · R Replay</span>
+                  <span>⌘K Search lessons</span>
+                </div>
               </div>
 
               {/* ALWAYS-VISIBLE LESSON DEEP DIVE BELOW TIMELINE */}
@@ -313,15 +354,36 @@ export default function LessonPlayer({
                       DEEP DIVE &amp; PRODUCTION NOTES
                     </div>
                     <p className="text-sm leading-relaxed text-[#3b3355]">
-                      {lesson.deepDive.overview}
+                      {renderInlineCode(lesson.deepDive.overview)}
                     </p>
                   </div>
 
                   {lesson.deepDive.productionCode && (
                     <div>
-                      <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#241e38] mb-2">
-                        <Code2 className="w-3.5 h-3.5 text-[#5b21b6]" />
-                        {lesson.deepDive.productionCode.title}
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#241e38]">
+                          <Code2 className="w-3.5 h-3.5 text-[#5b21b6]" />
+                          {lesson.deepDive.productionCode.title}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyCode("deep-dive", lesson.deepDive!.productionCode!.code)
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-[#5b21b6] hover:underline cursor-pointer"
+                        >
+                          {copiedKey === "deep-dive" ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-600" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              Copy
+                            </>
+                          )}
+                        </button>
                       </div>
                       <pre className="overflow-x-auto rounded-2xl bg-[#1e1b2e] p-4 text-xs leading-relaxed font-mono text-[#e2e8f0]">
                         <code>{lesson.deepDive.productionCode.code}</code>
@@ -364,7 +426,7 @@ export default function LessonPlayer({
                       <ul className="space-y-1.5">
                         {lesson.deepDive.pitfalls.map((p) => (
                           <li key={p} className="text-xs text-[#881337] leading-relaxed">
-                            • {p}
+                            • {renderInlineCode(p)}
                           </li>
                         ))}
                       </ul>
@@ -425,13 +487,13 @@ export default function LessonPlayer({
                         key={i}
                         className="text-sm leading-relaxed text-[#4a4263]"
                       >
-                        {para}
+                        {renderInlineCode(para)}
                       </p>
                     ))}
                   </div>
                 ) : (
                   <p className="mt-2 text-sm leading-relaxed text-[#4a4263]">
-                    {currentStep.description}
+                    {renderInlineCode(currentStep.description)}
                   </p>
                 )}
 
@@ -481,12 +543,31 @@ export default function LessonPlayer({
                           {c.title ?? styles.defaultTitle}
                         </div>
                         <p className={`text-xs leading-relaxed ${styles.body}`}>
-                          {c.text}
+                          {renderInlineCode(c.text)}
                         </p>
                         {c.code && (
-                          <pre className="mt-2.5 overflow-x-auto rounded-xl bg-[#1e1b2e] p-3 text-[11px] leading-relaxed font-mono text-[#e2e8f0]">
-                            <code>{c.code}</code>
-                          </pre>
+                          <div className="mt-2.5 relative">
+                            <button
+                              type="button"
+                              onClick={() => copyCode(`step-${currentStep.id}`, c.code!)}
+                              className="absolute top-2 right-2 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-mono text-[#e2e8f0] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              {copiedKey === `step-${currentStep.id}` ? (
+                                <>
+                                  <Check className="w-3 h-3 text-emerald-400" />
+                                  Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" />
+                                  Copy
+                                </>
+                              )}
+                            </button>
+                            <pre className="overflow-x-auto rounded-xl bg-[#1e1b2e] p-3 pr-16 text-[11px] leading-relaxed font-mono text-[#e2e8f0]">
+                              <code>{c.code}</code>
+                            </pre>
+                          </div>
                         )}
                       </div>
                     );

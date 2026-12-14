@@ -466,7 +466,8 @@ function parsePct(badge?: string): number | null {
 
 export default function StepDiagram({ nodes, edges, stepKey }: StepDiagramProps) {
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ key: string; id: string } | null>(null);
+  const selectedNodeId = selection?.key === stepKey ? selection.id : null;
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const selectedNode = selectedNodeId ? nodeMap.get(selectedNodeId) ?? null : null;
 
@@ -607,7 +608,11 @@ export default function StepDiagram({ nodes, edges, stepKey }: StepDiagramProps)
               key={node.id}
               transform={`translate(${cx}, ${cy})`}
               onClick={() =>
-                setSelectedNodeId((prev) => (prev === node.id ? null : node.id))
+                setSelection((prev) =>
+                  prev?.key === stepKey && prev.id === node.id
+                    ? null
+                    : { key: stepKey, id: node.id }
+                )
               }
               className="cursor-pointer"
             >
@@ -786,8 +791,8 @@ export default function StepDiagram({ nodes, edges, stepKey }: StepDiagramProps)
         })}
       </svg>
 
-      {/* Node Inspector Popover */}
-      {selectedNode && (
+      {/* Node Inspector Popover or Discoverability Hint */}
+      {selectedNode ? (
         <div className="clay-card absolute bottom-3 right-3 z-30 w-64 p-3.5 text-xs">
           <div className="flex items-start justify-between gap-2">
             <div>
@@ -800,7 +805,7 @@ export default function StepDiagram({ nodes, edges, stepKey }: StepDiagramProps)
             </div>
             <button
               type="button"
-              onClick={() => setSelectedNodeId(null)}
+              onClick={() => setSelection(null)}
               className="p-1 rounded-lg text-[#6a608a] hover:bg-[#ebe6f7] cursor-pointer"
               title="Close inspector"
             >
@@ -817,6 +822,10 @@ export default function StepDiagram({ nodes, edges, stepKey }: StepDiagramProps)
               {selectedNode.badge}
             </span>
           )}
+        </div>
+      ) : (
+        <div className="pointer-events-none absolute bottom-3 right-3 z-20 hidden sm:block rounded-full bg-white/80 border border-[#e5e0f5] px-3 py-1 text-[10px] font-mono text-[#6a608a] shadow-xs">
+          Click any node to inspect
         </div>
       )}
     </div>
