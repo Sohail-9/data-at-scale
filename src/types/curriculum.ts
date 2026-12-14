@@ -48,7 +48,7 @@ export interface StepMetric {
 export type StepChapter = "problem" | "walkthrough" | "edge-case" | "recap";
 
 export interface StepCallout {
-  kind: "insight" | "warning" | "math" | "code";
+  kind: "insight" | "warning" | "math" | "code" | "next";
   title?: string;
   text: string;
   code?: string;
@@ -64,9 +64,11 @@ export interface StepCompare {
 export interface LessonStep {
   id: string;
   title: string;
+  shortTitle?: string;
   description: string;
   chapter?: StepChapter;
   body?: string[];
+  changes?: string[];
   keyIdea?: string;
   callout?: StepCallout;
   compare?: StepCompare;
@@ -140,6 +142,15 @@ export interface PracticeQuestion {
   afterMetrics: StepMetric[];
 }
 
+export interface BlueprintStage {
+  label: string;
+  scale: string;
+  summary: string;
+  nodes: DiagramNode[];
+  edges: DiagramEdge[];
+  metrics: StepMetric[];
+}
+
 export interface Blueprint {
   id: string;
   title: string;
@@ -151,6 +162,7 @@ export interface Blueprint {
   tradeoffs: { decision: string; why: string }[];
   costEstimate?: string;
   failureMode?: string;
+  stages?: BlueprintStage[];
   relatedLessonSlug: string;
 }
 

@@ -334,7 +334,7 @@ export default function LessonPlayer({
                               : "text-[#6a608a]"
                           }`}
                         >
-                          {s.title}
+                          {s.shortTitle ?? s.title}
                         </span>
                       </button>
                     );
@@ -345,95 +345,6 @@ export default function LessonPlayer({
                   <span>⌘K Search lessons</span>
                 </div>
               </div>
-
-              {/* ALWAYS-VISIBLE LESSON DEEP DIVE BELOW TIMELINE */}
-              {lesson.deepDive && (
-                <div className="clay-card p-5 space-y-5">
-                  <div>
-                    <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#5b21b6] mb-1.5">
-                      DEEP DIVE &amp; PRODUCTION NOTES
-                    </div>
-                    <p className="text-sm leading-relaxed text-[#3b3355]">
-                      {renderInlineCode(lesson.deepDive.overview)}
-                    </p>
-                  </div>
-
-                  {lesson.deepDive.productionCode && (
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#241e38]">
-                          <Code2 className="w-3.5 h-3.5 text-[#5b21b6]" />
-                          {lesson.deepDive.productionCode.title}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            copyCode("deep-dive", lesson.deepDive!.productionCode!.code)
-                          }
-                          className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-[#5b21b6] hover:underline cursor-pointer"
-                        >
-                          {copiedKey === "deep-dive" ? (
-                            <>
-                              <Check className="w-3 h-3 text-emerald-600" />
-                              Copied
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" />
-                              Copy
-                            </>
-                          )}
-                        </button>
-                      </div>
-                      <pre className="overflow-x-auto rounded-2xl bg-[#1e1b2e] p-4 text-xs leading-relaxed font-mono text-[#e2e8f0]">
-                        <code>{lesson.deepDive.productionCode.code}</code>
-                      </pre>
-                    </div>
-                  )}
-
-                  {lesson.deepDive.tradeoffs && lesson.deepDive.tradeoffs.length > 0 && (
-                    <div>
-                      <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#241e38] mb-2.5">
-                        ARCHITECTURE TRADEOFFS
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {lesson.deepDive.tradeoffs.map((t) => (
-                          <div
-                            key={t.option}
-                            className="rounded-2xl border border-[#e5e0f5] bg-white/80 p-3.5"
-                          >
-                            <div className="text-xs font-bold text-[#241e38] mb-1.5">
-                              {t.option}
-                            </div>
-                            <p className="text-xs text-[#065f46] leading-snug mb-1">
-                              <span className="font-semibold">Pros:</span> {t.pros}
-                            </p>
-                            <p className="text-xs text-[#9f1239] leading-snug">
-                              <span className="font-semibold">Cons:</span> {t.cons}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {lesson.deepDive.pitfalls && lesson.deepDive.pitfalls.length > 0 && (
-                    <div className="rounded-2xl border border-[#fecdd3] bg-[#fff1f2]/70 p-4">
-                      <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#9f1239] mb-2">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        COMMON PRODUCTION PITFALLS
-                      </div>
-                      <ul className="space-y-1.5">
-                        {lesson.deepDive.pitfalls.map((p) => (
-                          <li key={p} className="text-xs text-[#881337] leading-relaxed">
-                            • {renderInlineCode(p)}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
 
             {/* RIGHT GUIDE RAIL */}
@@ -497,6 +408,31 @@ export default function LessonPlayer({
                   </p>
                 )}
 
+                {/* System Diff Pills ("What Changed") */}
+                {currentStep.changes && currentStep.changes.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {currentStep.changes.map((chg) => {
+                      const isAdd = chg.trimStart().startsWith("+");
+                      const isDel =
+                        chg.trimStart().startsWith("−") ||
+                        chg.trimStart().startsWith("-");
+                      const cls = isAdd
+                        ? "bg-[#d8f3dc] text-[#134e32] border-[#a7f3d0]"
+                        : isDel
+                        ? "bg-[#ffe4e6] text-[#9f1239] border-[#fecdd3]"
+                        : "bg-[#ede9fe] text-[#5b21b6] border-[#ddd6fe]";
+                      return (
+                        <span
+                          key={chg}
+                          className={`rounded-lg border px-2 py-0.5 text-[11px] font-mono font-semibold ${cls}`}
+                        >
+                          {chg}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {/* Typed Callout (or legacy keyIdea) */}
                 {currentStep.callout ? (
                   (() => {
@@ -529,6 +465,13 @@ export default function LessonPlayer({
                         body: "text-[#334155]",
                         defaultTitle: "IN PRODUCTION",
                         Icon: Code2,
+                      },
+                      next: {
+                        wrap: "bg-[#ecfdf5]/90 border-[#a7f3d0]",
+                        title: "text-[#065f46]",
+                        body: "text-[#064e3b]",
+                        defaultTitle: "COMING UP NEXT",
+                        Icon: ArrowRight,
                       },
                     }[c.kind];
                     const CalloutIcon = styles.Icon;
@@ -725,6 +668,95 @@ export default function LessonPlayer({
               </div>
             </div>
           </div>
+
+          {/* FULL-WIDTH LESSON DEEP DIVE BELOW STAGE + GUIDE */}
+          {lesson.deepDive && (
+            <div className="mt-5 clay-card p-5 sm:p-6 space-y-5">
+              <div>
+                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#5b21b6] mb-1.5">
+                  DEEP DIVE &amp; PRODUCTION NOTES
+                </div>
+                <p className="text-sm leading-relaxed text-[#3b3355]">
+                  {renderInlineCode(lesson.deepDive.overview)}
+                </p>
+              </div>
+
+              {lesson.deepDive.productionCode && (
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#241e38]">
+                      <Code2 className="w-3.5 h-3.5 text-[#5b21b6]" />
+                      {lesson.deepDive.productionCode.title}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyCode("deep-dive", lesson.deepDive!.productionCode!.code)
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-[#5b21b6] hover:underline cursor-pointer"
+                    >
+                      {copiedKey === "deep-dive" ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-600" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <pre className="overflow-x-auto rounded-2xl bg-[#1e1b2e] p-4 text-xs leading-relaxed font-mono text-[#e2e8f0]">
+                    <code>{lesson.deepDive.productionCode.code}</code>
+                  </pre>
+                </div>
+              )}
+
+              {lesson.deepDive.tradeoffs && lesson.deepDive.tradeoffs.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#241e38] mb-2.5">
+                    ARCHITECTURE TRADEOFFS
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {lesson.deepDive.tradeoffs.map((t) => (
+                      <div
+                        key={t.option}
+                        className="rounded-2xl border border-[#e5e0f5] bg-white/80 p-3.5"
+                      >
+                        <div className="text-xs font-bold text-[#241e38] mb-1.5">
+                          {t.option}
+                        </div>
+                        <p className="text-xs text-[#065f46] leading-snug mb-1">
+                          <span className="font-semibold">Pros:</span> {t.pros}
+                        </p>
+                        <p className="text-xs text-[#9f1239] leading-snug">
+                          <span className="font-semibold">Cons:</span> {t.cons}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {lesson.deepDive.pitfalls && lesson.deepDive.pitfalls.length > 0 && (
+                <div className="rounded-2xl border border-[#fecdd3] bg-[#fff1f2]/70 p-4">
+                  <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#9f1239] mb-2">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    COMMON PRODUCTION PITFALLS
+                  </div>
+                  <ul className="space-y-1.5">
+                    {lesson.deepDive.pitfalls.map((p) => (
+                      <li key={p} className="text-xs text-[#881337] leading-relaxed">
+                        • {renderInlineCode(p)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
