@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Database, Moon, Search, Sun } from "lucide-react";
+import { Database, Search } from "lucide-react";
 import { TOTAL_LESSONS } from "@/data/curriculum";
 import { useProgress } from "@/lib/progress";
 import SearchModal from "./SearchModal";
@@ -18,35 +18,7 @@ const NAV_ITEMS = [
 export default function PlatformNavbar() {
   const pathname = usePathname();
   const [searchOpen, setSearchOpen] = useState(false);
-  const [isDark, setIsDark] = useState(false);
   const { completed, hydrated } = useProgress(TOTAL_LESSONS);
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("datascale_theme");
-      if (saved === "dark") {
-        document.documentElement.dataset.theme = "dark";
-        const id = window.setTimeout(() => setIsDark(true), 0);
-        return () => window.clearTimeout(id);
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const toggleTheme = () => {
-    setIsDark((prev) => {
-      const next = !prev;
-      if (next) {
-        document.documentElement.dataset.theme = "dark";
-        window.localStorage.setItem("datascale_theme", "dark");
-      } else {
-        delete document.documentElement.dataset.theme;
-        window.localStorage.setItem("datascale_theme", "light");
-      }
-      return next;
-    });
-  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -117,20 +89,6 @@ export default function PlatformNavbar() {
               <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-[#f2effa] rounded-md text-[#595075]">
                 ⌘K
               </kbd>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="clay-btn p-2 text-[#241e38] cursor-pointer"
-              title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-              aria-label="Toggle color theme"
-            >
-              {isDark ? (
-                <Sun className="w-3.5 h-3.5 text-amber-500" />
-              ) : (
-                <Moon className="w-3.5 h-3.5 text-[#5b21b6]" />
-              )}
             </button>
 
             <div
