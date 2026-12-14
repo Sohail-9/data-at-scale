@@ -640,6 +640,24 @@ export const PRACTICE_QUESTIONS: PracticeQuestion[] = [
         id: "a",
         label: "Switch to processing-time windows",
         detail: "Assigns events to the wall-clock minute they reach Kafka, corrupting historical hourly metrics.",
+        outcome: {
+          badge: "WRONG BUCKET",
+          metrics: [
+            { label: "Late Events", value: "Misattributed", tone: "bad" },
+            { label: "Window Accuracy", value: "Skewed", tone: "bad" },
+            { label: "State Size", value: "1.8 GB", tone: "good" },
+            { label: "Reproducibility", value: "Broken", tone: "bad" },
+          ],
+          nodes: [
+            { id: "mob", label: "Subway User", sublabel: "Booked 10:58", kind: "client", x: 18, y: 50, status: "warning" },
+            { id: "flk", label: "Processing Clock", sublabel: "Buckets at 11:02", kind: "worker", x: 54, y: 50, status: "error", badge: "Wrong Hour" },
+            { id: "dw", label: "Hourly Metrics", sublabel: "10:00 vs 11:00 skewed", kind: "database", x: 85, y: 50, status: "error" },
+          ],
+          edges: [
+            { id: "e1", from: "mob", to: "flk", label: "Arrives 11:02", active: true, variant: "error", packets: 2 },
+            { id: "e2", from: "flk", to: "dw", label: "Wrong bucket", active: true, variant: "error", packets: 2 },
+          ],
+        },
       },
       {
         id: "b",
@@ -650,11 +668,44 @@ export const PRACTICE_QUESTIONS: PracticeQuestion[] = [
         id: "c",
         label: "Keep all windows open forever in RocksDB state",
         detail: "State grows without bound until TaskManagers OOM.",
+        outcome: {
+          badge: "STATE OOM",
+          metrics: [
+            { label: "Late Events", value: "Captured", tone: "good" },
+            { label: "RocksDB State", value: "Unbounded!", tone: "bad" },
+            { label: "Checkpoints", value: "Timing out", tone: "bad" },
+            { label: "TaskManagers", value: "OOMKilled", tone: "bad" },
+          ],
+          nodes: [
+            { id: "mob", label: "All Traffic", sublabel: "Continuous", kind: "client", x: 18, y: 50, status: "active" },
+            { id: "flk", label: "RocksDB State", sublabel: "Never evicted", kind: "worker", x: 54, y: 50, status: "error", badge: "99% Disk/RAM" },
+            { id: "dw", label: "Hourly Metrics", sublabel: "Job crashed", kind: "alert", x: 85, y: 50, status: "error" },
+          ],
+          edges: [
+            { id: "e1", from: "mob", to: "flk", label: "State grows", active: true, variant: "bottleneck", packets: 4 },
+            { id: "e2", from: "flk", to: "dw", active: false, variant: "dashed" },
+          ],
+        },
       },
       {
         id: "d",
         label: "Drop events older than 10 seconds at the Kafka producer",
         detail: "Loses valid offline-first mobile checkout revenue.",
+        outcome: {
+          badge: "REVENUE LOST",
+          metrics: [
+            { label: "Late Events", value: "0% (Dropped)", tone: "bad" },
+            { label: "Checkout Loss", value: "12% Missing", tone: "bad" },
+            { label: "State Size", value: "1.2 GB", tone: "good" },
+            { label: "Finance Audit", value: "Failed", tone: "bad" },
+          ],
+          nodes: [
+            { id: "mob", label: "Subway User", sublabel: "Valid order", kind: "client", x: 20, y: 50, status: "warning" },
+            { id: "k", label: "Producer Filter", sublabel: "Dropped >10s", kind: "alert", x: 56, y: 50, status: "error", badge: "12% Dropped" },
+            { id: "dw", label: "Warehouse", sublabel: "Missing orders", kind: "database", x: 86, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "mob", to: "k", label: "Dropped", active: true, variant: "error", packets: 2 }],
+        },
       },
     ],
     correctOptionId: "b",
@@ -705,6 +756,24 @@ export const PRACTICE_QUESTIONS: PracticeQuestion[] = [
         id: "a",
         label: "Keep full-refresh but double the Snowflake warehouse size",
         detail: "Doubles credits per minute while still scanning all 8 TB every night.",
+        outcome: {
+          badge: "STILL EXPENSIVE",
+          metrics: [
+            { label: "Bytes Scanned", value: "8.0 TB / night", tone: "bad" },
+            { label: "Runtime", value: "22 min", tone: "warn" },
+            { label: "Monthly Cost", value: "$1,350", tone: "bad" },
+            { label: "Efficiency", value: "Low", tone: "bad" },
+          ],
+          nodes: [
+            { id: "src", label: "8 TB Orders", sublabel: "Full scan", kind: "storage", x: 20, y: 50, status: "error" },
+            { id: "dbt", label: "2x Larger WH", sublabel: "2x credits/min", kind: "worker", x: 54, y: 50, status: "warning", badge: "2x Burn" },
+            { id: "tgt", label: "orders_enriched", sublabel: "8 TB", kind: "database", x: 85, y: 50, status: "idle" },
+          ],
+          edges: [
+            { id: "e1", from: "src", to: "dbt", label: "8 TB", active: true, variant: "bottleneck", packets: 4 },
+            { id: "e2", from: "dbt", to: "tgt", active: true, variant: "bottleneck", packets: 3 },
+          ],
+        },
       },
       {
         id: "b",
@@ -715,11 +784,43 @@ export const PRACTICE_QUESTIONS: PracticeQuestion[] = [
         id: "c",
         label: "Append-only insert with WHERE created_at > MAX(created_at)",
         detail: "Creates duplicate rows when an existing order's status updates from pending to refunded.",
+        outcome: {
+          badge: "DUPLICATE ROWS",
+          metrics: [
+            { label: "Bytes Scanned", value: "2 GB", tone: "good" },
+            { label: "Duplicates", value: "42,000 / day", tone: "bad" },
+            { label: "Revenue Sum", value: "Inflated!", tone: "bad" },
+            { label: "Idempotent", value: "No", tone: "bad" },
+          ],
+          nodes: [
+            { id: "src", label: "Updated Order", sublabel: "status=refunded", kind: "storage", x: 20, y: 50, status: "warning" },
+            { id: "dbt", label: "Append INSERT", sublabel: "No dedup", kind: "worker", x: 54, y: 50, status: "error", badge: "2x Rows" },
+            { id: "tgt", label: "orders_enriched", sublabel: "Pending + Refunded", kind: "database", x: 85, y: 50, status: "error" },
+          ],
+          edges: [
+            { id: "e1", from: "src", to: "dbt", active: true, variant: "error", packets: 2 },
+            { id: "e2", from: "dbt", to: "tgt", label: "Dupes inserted", active: true, variant: "error", packets: 2 },
+          ],
+        },
       },
       {
         id: "d",
         label: "Run the full-refresh only on Sundays",
         detail: "Leaves dashboards stale for 6 days of the week.",
+        outcome: {
+          badge: "STALE 6 DAYS",
+          metrics: [
+            { label: "Data Freshness", value: "Up to 6 days old", tone: "bad" },
+            { label: "Sunday Scan", value: "8.0 TB", tone: "warn" },
+            { label: "BI Trust", value: "Broken", tone: "bad" },
+            { label: "SLA", value: "Missed", tone: "bad" },
+          ],
+          nodes: [
+            { id: "dbt", label: "Weekly Cron", sublabel: "Paused Mon–Sat", kind: "router", x: 24, y: 50, status: "warning" },
+            { id: "tgt", label: "orders_enriched", sublabel: "6 days stale", kind: "database", x: 76, y: 50, status: "error", badge: "Stale SLA" },
+          ],
+          edges: [{ id: "e1", from: "dbt", to: "tgt", label: "Only Sundays", active: false, variant: "dashed" }],
+        },
       },
     ],
     correctOptionId: "b",
@@ -775,16 +876,60 @@ export const PRACTICE_QUESTIONS: PracticeQuestion[] = [
         id: "b",
         label: "Switch from Parquet to uncompressed CSV",
         detail: "CSV still suffers from 180,000 S3 LIST/GET calls AND loses column projection.",
+        outcome: {
+          badge: "10X WORSE I/O",
+          metrics: [
+            { label: "File Count", value: "180,000", tone: "bad" },
+            { label: "Storage Size", value: "8x Larger", tone: "bad" },
+            { label: "Column Prune", value: "None", tone: "bad" },
+            { label: "Query Time", value: "190 s", tone: "bad" },
+          ],
+          nodes: [
+            { id: "s3", label: "180k CSV Files", sublabel: "8x larger", kind: "storage", x: 22, y: 50, status: "error" },
+            { id: "trino", label: "Trino Workers", sublabel: "Parsing text", kind: "worker", x: 58, y: 50, status: "error", badge: "190s" },
+            { id: "ui", label: "Dashboard", sublabel: "Timed out", kind: "client", x: 88, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "s3", to: "trino", label: "180k full scans", active: true, variant: "error", packets: 4 }],
+        },
       },
       {
         id: "c",
         label: "Add 100 more Trino worker nodes",
         detail: "Metadata planning and S3 LIST still bottleneck the coordinator.",
+        outcome: {
+          badge: "COORDINATOR BOUND",
+          metrics: [
+            { label: "S3 LIST/Open", value: "44.5 s", tone: "bad" },
+            { label: "Worker CPU", value: "4% Idle", tone: "warn" },
+            { label: "Cluster Cost", value: "5x Higher", tone: "bad" },
+            { label: "Query Time", value: "46.0 s", tone: "bad" },
+          ],
+          nodes: [
+            { id: "s3", label: "180k Tiny Files", sublabel: "50 KB each", kind: "storage", x: 22, y: 50, status: "error" },
+            { id: "trino", label: "Coordinator", sublabel: "Planning bottleneck", kind: "router", x: 56, y: 50, status: "error", badge: "44.5s LIST" },
+            { id: "w", label: "100 Idle Workers", sublabel: "Waiting", kind: "worker", x: 86, y: 50, status: "warning" },
+          ],
+          edges: [{ id: "e1", from: "s3", to: "trino", label: "180k LISTs", active: true, variant: "bottleneck", packets: 4 }],
+        },
       },
       {
         id: "d",
         label: "Partition the table by second",
         detail: "Creates 86,400 folders per day, making S3 LIST even worse.",
+        outcome: {
+          badge: "FOLDER EXPLOSION",
+          metrics: [
+            { label: "Folders / Day", value: "86,400", tone: "bad" },
+            { label: "File Count", value: "180,000+", tone: "bad" },
+            { label: "S3 LIST Cost", value: "10x Higher", tone: "bad" },
+            { label: "Query Time", value: "120+ s", tone: "bad" },
+          ],
+          nodes: [
+            { id: "s3", label: "86,400 Folders", sublabel: "1 file per folder", kind: "storage", x: 24, y: 50, status: "error", badge: "Over-partitioned" },
+            { id: "trino", label: "Trino Planner", sublabel: "86k LIST calls", kind: "worker", x: 74, y: 50, status: "error" },
+          ],
+          edges: [{ id: "e1", from: "s3", to: "trino", label: "Metadata storm", active: true, variant: "error", packets: 4 }],
+        },
       },
     ],
     correctOptionId: "a",
@@ -840,6 +985,82 @@ export const BLUEPRINTS: Blueprint[] = [
       { decision: "Key Kafka by H3 geo-cell instead of driver_id", why: "Co-locates nearby drivers in the same Flink task for spatial supply/demand windows." },
       { decision: "Serve surge multipliers from Redis, not Iceberg", why: "App checkout needs <5ms lookups; analytical stores cannot serve 50k QPS point reads." },
     ],
+    costEstimate: "~$3,200/mo at 200k/s (Kafka + Flink + Redis + S3)",
+    failureMode: "Hot H3 cell during stadium concert → key-skewed Flink task; add sub-cell salt or 2-stage pre-aggregation.",
+    stages: [
+      {
+        label: "Launch (1k/s)",
+        scale: "1,000 events/sec",
+        summary: "Single 3-broker Kafka cluster + 2 Flink task slots comfortably compute 30s surge windows and write directly to S3.",
+        metrics: [
+          { label: "Throughput", value: "1k / sec", tone: "good" },
+          { label: "Hot Path p95", value: "420 ms", tone: "good" },
+          { label: "Flink Slots", value: "2", tone: "good" },
+          { label: "Est. Cost", value: "$240 / mo", tone: "good" },
+        ],
+        nodes: [
+          { id: "app", label: "Driver Apps", sublabel: "1k pings/s", kind: "client", x: 14, y: 50, status: "active" },
+          { id: "k", label: "Kafka (6 parts)", sublabel: "H3 key", kind: "queue", x: 42, y: 50, status: "success" },
+          { id: "flk", label: "Flink (2 slots)", sublabel: "30s window", kind: "worker", x: 70, y: 30, status: "success" },
+          { id: "s3", label: "S3 Iceberg", sublabel: "Hourly flush", kind: "storage", x: 70, y: 74, status: "success" },
+          { id: "red", label: "Redis", sublabel: "Surge map", kind: "cache", x: 92, y: 30, status: "success" },
+        ],
+        edges: [
+          { id: "e1", from: "app", to: "k", label: "Protobuf", active: true, variant: "fast", packets: 2 },
+          { id: "e2", from: "k", to: "flk", active: true, variant: "fast", packets: 2 },
+          { id: "e3", from: "k", to: "s3", active: true, variant: "normal", packets: 1 },
+          { id: "e4", from: "flk", to: "red", active: true, variant: "fast", packets: 2 },
+        ],
+      },
+      {
+        label: "Growth (50k/s)",
+        scale: "50,000 events/sec",
+        summary: "Expand Kafka to 24 partitions and scale Flink to 16 slots; add async Iceberg compaction to prevent tiny S3 files.",
+        metrics: [
+          { label: "Throughput", value: "50k / sec", tone: "good" },
+          { label: "Hot Path p95", value: "1.4 s", tone: "good" },
+          { label: "Flink Slots", value: "16", tone: "neutral" },
+          { label: "Est. Cost", value: "$1,150 / mo", tone: "neutral" },
+        ],
+        nodes: [
+          { id: "app", label: "Driver Apps", sublabel: "50k pings/s", kind: "client", x: 14, y: 50, status: "active" },
+          { id: "k", label: "Kafka (24 parts)", sublabel: "H3 geo-keyed", kind: "queue", x: 42, y: 50, status: "active", badge: "24 parts" },
+          { id: "flk", label: "Flink (16 slots)", sublabel: "RocksDB state", kind: "worker", x: 70, y: 30, status: "success" },
+          { id: "s3", label: "Iceberg + Compact", sublabel: "256 MB files", kind: "storage", x: 70, y: 74, status: "success" },
+          { id: "red", label: "Redis Cluster", sublabel: "50k QPS", kind: "cache", x: 92, y: 30, status: "success" },
+        ],
+        edges: [
+          { id: "e1", from: "app", to: "k", label: "50k/s", active: true, variant: "fast", packets: 3 },
+          { id: "e2", from: "k", to: "flk", active: true, variant: "fast", packets: 3 },
+          { id: "e3", from: "k", to: "s3", label: "5m sink", active: true, variant: "normal", packets: 2 },
+          { id: "e4", from: "flk", to: "red", active: true, variant: "fast", packets: 3 },
+        ],
+      },
+      {
+        label: "Scale (200k/s)",
+        scale: "200,000 events/sec",
+        summary: "64 Kafka partitions, 48 Flink slots with salted hot H3 cells, and sharded Redis Cluster keep surge latency < 5s.",
+        metrics: [
+          { label: "Throughput", value: "200k / sec", tone: "good" },
+          { label: "Hot Path p95", value: "3.2 s (<5s)", tone: "good" },
+          { label: "Flink Slots", value: "48 (Salted)", tone: "good" },
+          { label: "Est. Cost", value: "$3,200 / mo", tone: "warn" },
+        ],
+        nodes: [
+          { id: "app", label: "200k Pings/s", sublabel: "Global edge", kind: "client", x: 14, y: 50, status: "active" },
+          { id: "k", label: "Kafka (64 parts)", sublabel: "Salted H3", kind: "queue", x: 42, y: 50, status: "success", badge: "64 parts" },
+          { id: "flk", label: "Flink (48 slots)", sublabel: "2-stage agg", kind: "worker", x: 70, y: 30, status: "success", badge: "No Skew" },
+          { id: "s3", label: "Iceberg Lake", sublabel: "17B rows/day", kind: "storage", x: 70, y: 74, status: "success" },
+          { id: "red", label: "Redis Sharded", sublabel: "3-node cluster", kind: "cache", x: 92, y: 30, status: "success" },
+        ],
+        edges: [
+          { id: "e1", from: "app", to: "k", label: "200k/s", active: true, variant: "fast", packets: 4 },
+          { id: "e2", from: "k", to: "flk", active: true, variant: "fast", packets: 4 },
+          { id: "e3", from: "k", to: "s3", label: "Async Iceberg", active: true, variant: "fast", packets: 3 },
+          { id: "e4", from: "flk", to: "red", label: "<5ms read", active: true, variant: "fast", packets: 3 },
+        ],
+      },
+    ],
     relatedLessonSlug: "realtime-ride-delivery-pipeline",
   },
   {
@@ -858,6 +1079,74 @@ export const BLUEPRINTS: Blueprint[] = [
     tradeoffs: [
       { decision: "Star Schema in Silver, OBT in Gold", why: "Star Schema keeps business logic DRY; Gold OBT eliminates runtime JOINs for fast BI." },
       { decision: "Log-based CDC instead of JDBC polling", why: "Captures hard DELETEs and keeps production Postgres CPU <2%." },
+    ],
+    costEstimate: "~$1,800/mo at 200M events/day (Debezium + Iceberg + dbt/Trino)",
+    failureMode: "Full-refresh dbt run accidentally triggered on 50 TB Silver → add `full_refresh: false` guard on core incremental models.",
+    stages: [
+      {
+        label: "100 GB / day",
+        scale: "100 GB/day · 5M rows",
+        summary: "Nightly batch dbt views and DuckDB/Postgres warehouse handle joins in seconds.",
+        metrics: [
+          { label: "Daily Ingest", value: "100 GB", tone: "good" },
+          { label: "Freshness", value: "1 hr", tone: "good" },
+          { label: "Engine", value: "DuckDB / Small WH", tone: "good" },
+          { label: "Est. Cost", value: "$180 / mo", tone: "good" },
+        ],
+        nodes: [
+          { id: "pg", label: "Postgres", sublabel: "Batch dump", kind: "database", x: 18, y: 50, status: "active" },
+          { id: "br", label: "Bronze Parquet", sublabel: "100 GB/day", kind: "storage", x: 52, y: 50, status: "success" },
+          { id: "bi", label: "dbt + BI", sublabel: "15s queries", kind: "analytics", x: 86, y: 50, status: "success" },
+        ],
+        edges: [
+          { id: "e1", from: "pg", to: "br", active: true, variant: "normal", packets: 2 },
+          { id: "e2", from: "br", to: "bi", active: true, variant: "fast", packets: 2 },
+        ],
+      },
+      {
+        label: "1 TB / day",
+        scale: "1 TB/day · 50M rows",
+        summary: "Switch Postgres ingestion to Debezium WAL CDC and convert Silver/Gold dbt models to incremental MERGE.",
+        metrics: [
+          { label: "Daily Ingest", value: "1 TB", tone: "good" },
+          { label: "Freshness", value: "15 min", tone: "good" },
+          { label: "Engine", value: "Iceberg + dbt", tone: "good" },
+          { label: "Est. Cost", value: "$750 / mo", tone: "neutral" },
+        ],
+        nodes: [
+          { id: "pg", label: "Postgres WAL", sublabel: "Debezium CDC", kind: "database", x: 16, y: 50, status: "success" },
+          { id: "br", label: "Iceberg Bronze", sublabel: "Append-only", kind: "storage", x: 48, y: 50, status: "success" },
+          { id: "dbt", label: "dbt Incremental", sublabel: "3-day MERGE", kind: "worker", x: 76, y: 30, status: "success" },
+          { id: "bi", label: "Gold OBT", sublabel: "Sub-second BI", kind: "analytics", x: 88, y: 74, status: "success" },
+        ],
+        edges: [
+          { id: "e1", from: "pg", to: "br", label: "CDC", active: true, variant: "fast", packets: 2 },
+          { id: "e2", from: "br", to: "dbt", active: true, variant: "fast", packets: 2 },
+          { id: "e3", from: "dbt", to: "bi", active: true, variant: "fast", packets: 2 },
+        ],
+      },
+      {
+        label: "10 TB / day",
+        scale: "10 TB/day · 200M+ rows",
+        summary: "Separate Silver Star Schema from Gold OBT marts, enforce Schema Registry contracts, and run hourly Iceberg compaction.",
+        metrics: [
+          { label: "Daily Ingest", value: "10 TB", tone: "good" },
+          { label: "Freshness", value: "15 min", tone: "good" },
+          { label: "Scan Reduction", value: "-96% (Pruned)", tone: "good" },
+          { label: "Est. Cost", value: "$1,800 / mo", tone: "good" },
+        ],
+        nodes: [
+          { id: "pg", label: "CDC + Kafka", sublabel: "Schema Registry", kind: "queue", x: 16, y: 50, status: "success" },
+          { id: "br", label: "Bronze Iceberg", sublabel: "Compacted", kind: "storage", x: 44, y: 50, status: "success" },
+          { id: "dbt", label: "Silver Star", sublabel: "SCD2 + Tests", kind: "worker", x: 70, y: 30, status: "success" },
+          { id: "bi", label: "Gold OBT", sublabel: "Clustered BI", kind: "analytics", x: 88, y: 74, status: "success", badge: "15m SLA" },
+        ],
+        edges: [
+          { id: "e1", from: "pg", to: "br", label: "MoR sink", active: true, variant: "fast", packets: 3 },
+          { id: "e2", from: "br", to: "dbt", active: true, variant: "fast", packets: 3 },
+          { id: "e3", from: "dbt", to: "bi", label: "Zero JOIN BI", active: true, variant: "fast", packets: 3 },
+        ],
+      },
     ],
     relatedLessonSlug: "ecommerce-lakehouse",
   },
