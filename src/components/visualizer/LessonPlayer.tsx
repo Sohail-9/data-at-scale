@@ -71,6 +71,26 @@ export default function LessonPlayer({
   const lessonIndexInMod =
     module.lessons.findIndex((l) => l.slug === lesson.slug) + 1;
 
+  // Deep-link support: read ?step= on mount and sync URL as stepIndex changes
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const raw = Number(params.get("step"));
+    if (Number.isInteger(raw) && raw >= 1 && raw <= totalSteps) {
+      const id = window.setTimeout(() => setStepIndex(raw - 1), 0);
+      return () => window.clearTimeout(id);
+    }
+  }, [totalSteps]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (stepIndex === 0) {
+      url.searchParams.delete("step");
+    } else {
+      url.searchParams.set("step", String(stepIndex + 1));
+    }
+    window.history.replaceState(null, "", url.toString());
+  }, [stepIndex]);
+
   // Auto-mark complete when reaching the final step
   useEffect(() => {
     if (stepIndex === totalSteps - 1) {
