@@ -24,6 +24,7 @@ export default function PracticePage() {
   const [selectedByQ, setSelectedByQ] = useState<Record<string, string>>({});
   const [solvedIds, setSolvedIds] = useState<string[]>([]);
   const [showHint, setShowHint] = useState(false);
+  const [difficultyFilter, setDifficultyFilter] = useState<string>("All");
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -353,9 +354,28 @@ export default function PracticePage() {
           </p>
         </div>
 
-        <div className="clay-btn-violet px-4 py-2 text-xs font-mono font-bold">
-          <span>{solvedIds.length}</span> of{" "}
-          {PRACTICE_QUESTIONS.length} done
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="clay-panel !rounded-2xl flex items-center gap-1 p-1">
+            {["All", "Beginner", "Intermediate", "Advanced"].map((level) => (
+              <button
+                key={level}
+                type="button"
+                onClick={() => setDifficultyFilter(level)}
+                className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  difficultyFilter === level
+                    ? "clay-btn-violet"
+                    : "text-[#595075] hover:bg-white/60"
+                }`}
+              >
+                {level}
+              </button>
+            ))}
+          </div>
+
+          <div className="clay-btn-violet px-4 py-2 text-xs font-mono font-bold">
+            <span>{solvedIds.length}</span> of{" "}
+            {PRACTICE_QUESTIONS.length} done
+          </div>
         </div>
       </div>
 
@@ -370,7 +390,10 @@ export default function PracticePage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {PRACTICE_QUESTIONS.map((q) => {
+        {(difficultyFilter === "All"
+          ? PRACTICE_QUESTIONS
+          : PRACTICE_QUESTIONS.filter((q) => q.difficulty === difficultyFilter)
+        ).map((q) => {
           const solved = solvedIds.includes(q.id);
 
           return (

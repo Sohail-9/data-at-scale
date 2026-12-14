@@ -496,6 +496,44 @@ h1, h2, h3, h4, h5, h6 {
     inset 0 -2px 5px rgba(76, 56, 130, 0.08);
 }
 
+/* ─── Dark mode theme ────────────────────────────────────────*/
+html[data-theme="dark"],
+html[data-theme="dark"] body {
+  background-color: #13111c;
+  color: #e9e4f5;
+}
+
+html[data-theme="dark"] .clay-card,
+html[data-theme="dark"] .clay-panel {
+  background: linear-gradient(145deg, #1d192b, #171423) !important;
+  border-color: rgba(167, 139, 250, 0.18) !important;
+  box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.55) !important;
+  color: #e9e4f5;
+}
+
+html[data-theme="dark"] .clay-btn {
+  background: linear-gradient(145deg, #252038, #1d192b) !important;
+  border-color: rgba(167, 139, 250, 0.22) !important;
+  color: #e9e4f5 !important;
+  box-shadow: 0 8px 16px -6px rgba(0, 0, 0, 0.5) !important;
+}
+
+html[data-theme="dark"] .text-\[\#241e38\],
+html[data-theme="dark"] .text-\[\#1e1b18\],
+html[data-theme="dark"] .text-zinc-950,
+html[data-theme="dark"] .text-zinc-900 {
+  color: #f3effd !important;
+}
+
+html[data-theme="dark"] .text-\[\#4a4263\],
+html[data-theme="dark"] .text-\[\#595075\],
+html[data-theme="dark"] .text-\[\#3b3355\],
+html[data-theme="dark"] .text-\[\#6a608a\],
+html[data-theme="dark"] .text-zinc-700,
+html[data-theme="dark"] .text-zinc-600 {
+  color: #b5add1 !important;
+}
+
 /* ─── Reduced motion ─────────────────────────────────────────*/
 @media (prefers-reduced-motion: reduce) {
   .aurora-a, .aurora-b, .aurora-c, .aurora-d, .aurora-e,
