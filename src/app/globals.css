@@ -574,6 +574,26 @@ html[data-theme="dark"] [class*="bg-[#fffbeb]"] {
   border-color: rgba(251, 191, 36, 0.32) !important;
 }
 
+/* Solved & feedback cards with Tailwind !important gradients/backgrounds */
+html[data-theme="dark"] .clay-card[class*="!from-[#eefbf3]"],
+html[data-theme="dark"] .clay-card[class*="!bg-[#d8f3dc]"],
+html[data-theme="dark"] [class*="!bg-[#d8f3dc]"] {
+  background: linear-gradient(145deg, rgba(6, 95, 70, 0.45), rgba(6, 78, 59, 0.32)) !important;
+  border-color: rgba(52, 211, 153, 0.38) !important;
+}
+
+html[data-theme="dark"] .clay-card[class*="!bg-[#ffe4e6]"],
+html[data-theme="dark"] [class*="!bg-[#ffe4e6]"] {
+  background: linear-gradient(145deg, rgba(159, 18, 57, 0.42), rgba(136, 19, 55, 0.3)) !important;
+  border-color: rgba(251, 113, 133, 0.38) !important;
+}
+
+html[data-theme="dark"] .clay-card[class*="!bg-[#fef3c7]"],
+html[data-theme="dark"] [class*="!bg-[#fef3c7]"] {
+  background: linear-gradient(145deg, rgba(146, 64, 14, 0.42), rgba(120, 53, 15, 0.3)) !important;
+  border-color: rgba(251, 191, 36, 0.38) !important;
+}
+
 /* Metric tone cards (good / warn / bad) */
 html[data-theme="dark"] .clay-card.text-\[\#134e32\] {
   background: linear-gradient(145deg, rgba(6, 95, 70, 0.42), rgba(6, 78, 59, 0.3)) !important;
