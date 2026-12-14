@@ -55,6 +55,7 @@ TO 's3://lake-bucket/orders/'
         {
           id: "s1",
           chapter: "problem",
+          shortTitle: "Query Arrives",
           title: "The 38-Second Query",
           description: "The analytics engine parses SELECT SUM(amount) FROM orders. Only 1 out of 24 columns is needed.",
           body: [
@@ -87,7 +88,9 @@ TO 's3://lake-bucket/orders/'
         {
           id: "s2",
           chapter: "walkthrough",
+          shortTitle: "CSV Full Scan",
           title: "CSV Forces a Full Row Scan",
+          changes: ["+ 40.0 GB S3 read", "~ 24/24 columns parsed", "− 38.2 s elapsed"],
           description: "Because CSV stores row 1 completely before row 2, the engine must read and parse every delimiter across all 24 columns just to extract amount.",
           body: [
             "Row-oriented formats like CSV and JSON write every column of row 1 contiguously, followed by a newline, then row 2. There is no byte-offset index telling the engine where column #17 (amount) starts.",
@@ -119,7 +122,9 @@ TO 's3://lake-bucket/orders/'
         {
           id: "s3",
           chapter: "walkthrough",
+          shortTitle: "Parquet Footer",
           title: "Parquet Reads Footer Metadata First",
+          changes: ["+ 64 KB range GET", "~ Byte offsets mapped", "− 23 unused cols skipped"],
           description: "Parquet stores a footer at the end of each file listing exact byte offsets for every Row Group and Column Chunk.",
           body: [
             "Parquet flips the layout: it groups rows into ~128 MB Row Groups, and inside each Row Group it stores every column's values contiguously as its own Column Chunk.",
@@ -156,7 +161,9 @@ TO 's3://lake-bucket/orders/'
         {
           id: "s4",
           chapter: "walkthrough",
+          shortTitle: "Col Projection",
           title: "Column Projection + RLE Compression",
+          changes: ["− 39.8 GB I/O saved", "+ 180 MB amount chunk", "~ 27x faster"],
           description: "The engine issues HTTP Range GETs only for the 'amount' column chunks. Similar values compress tightly with dictionary + Zstd.",
           body: [
             "Armed with the footer offsets, the engine skips all 23 unused columns and fetches only the 'amount' column chunks across the Row Groups.",
@@ -202,7 +209,9 @@ TO 's3://lake-bucket/orders/'
         {
           id: "s5",
           chapter: "edge-case",
+          shortTitle: "SELECT * Trap",
           title: "When Columnar Hurts: SELECT * Point Lookups",
+          changes: ["+ 24 range GETs", "− Column pruning lost", "~ 4.8 GB scanned"],
           description: "If a query reads all 24 columns for a single order_id, Parquet has to stitch 24 separate chunks together.",
           body: [
             "Columnar isn't free. If an API or debugging query runs SELECT * FROM orders WHERE order_id = 'ord_9912', the engine must issue 24 separate Range GETs (one per column) and reassemble the row.",
@@ -232,17 +241,18 @@ TO 's3://lake-bucket/orders/'
         {
           id: "s6",
           chapter: "recap",
+          shortTitle: "Recap",
           title: "Recap: Choosing Your Storage Layout",
+          callout: {
+            kind: "next",
+            title: "COMING UP NEXT",
+            text: "Even with Parquet, scanning 1,000 days of files still wastes I/O. Next, see how Partitioning & Pruning skip entire directories before opening a single footer.",
+          },
           description: "Parquet cut this query from 40 GB to 180 MB (27x faster) by combining footer metadata, column projection, and type-specific compression.",
           body: [
             "Of the 38.2 seconds spent on CSV, almost all of it was wasted reading and parsing 23 columns the query never asked for. Parquet's footer + column chunks cut I/O by 99.5%.",
             "In production, aim for 128–512 MB Parquet files with ~128 MB Row Groups compressed with Zstd, and reserve row-major formats for transactional OLTP or streaming ingestion buffers.",
           ],
-          callout: {
-            kind: "insight",
-            title: "KEY ARCHITECTURAL RULE",
-            text: "Match storage layout to access pattern: row-major for single-row writes/reads, columnar for wide-table analytical scans.",
-          },
           takeaways: [
             "Use row-major (Postgres, JSON/CSV) for OLTP single-row reads/writes or streaming ingestion buffers.",
             "Use columnar (Parquet/ORC) for analytical scans, aggregations, and data lake storage.",
