@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { LocateFixed, Maximize2, Minimize2, X } from "lucide-react";
 import type { DiagramEdge, DiagramNode, NodeKind, NodeStatus } from "@/types/curriculum";
 
@@ -17,59 +24,82 @@ const VIEW_H = 540;
 const INK = "#1e1b2e";
 const ISO_SLOPE = 0.57735; // tan(30deg)
 
-interface NodePalette {
+const DROP_MS = 280;
+const EDGE_DRAW_MS = 240;
+const SIBLING_STAGGER_MS = 100;
+const PILL_POP_MS = 200;
+const MAX_CASCADE_MS = 1800;
+
+interface TilePalette {
   top: string;
-  left: string;
-  right: string;
+  topShade: string;
+  side: string;
+  rim: string;
   accent: string;
+  glow: string;
   pillBg: string;
   pillText: string;
-  glow: string;
 }
 
-function getPalette(status: NodeStatus = "idle", kind: NodeKind): NodePalette {
+function easeOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - c, 3);
+}
+
+function easeOutBack(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(c - 1, 3) + c1 * Math.pow(c - 1, 2);
+}
+
+function getTilePalette(status: NodeStatus = "idle", kind: NodeKind): TilePalette {
   if (status === "error") {
     return {
       top: "#ffe4e6",
-      left: "#fda4af",
-      right: "#f43f5e",
+      topShade: "#fecdd3",
+      side: "#fda4af",
+      rim: "#fff1f2",
       accent: "#be123c",
+      glow: "rgba(244, 63, 94, 0.28)",
       pillBg: "#ffe4e6",
       pillText: "#9f1239",
-      glow: "rgba(225, 29, 72, 0.22)",
     };
   }
   if (status === "warning") {
     return {
       top: "#fef3c7",
-      left: "#fcd34d",
-      right: "#f59e0b",
+      topShade: "#fde68a",
+      side: "#fcd34d",
+      rim: "#fffbeb",
       accent: "#b45309",
+      glow: "rgba(245, 158, 11, 0.28)",
       pillBg: "#fef3c7",
       pillText: "#92400e",
-      glow: "rgba(217, 119, 6, 0.20)",
     };
   }
   if (status === "success") {
     return {
-      top: "#dcfce7",
-      left: "#86efac",
-      right: "#34d399",
+      top: "#d8f3dc",
+      topShade: "#bfe9c7",
+      side: "#95d5a7",
+      rim: "#eefbf1",
       accent: "#059669",
-      pillBg: "#dcfce7",
-      pillText: "#065f46",
-      glow: "rgba(16, 185, 129, 0.20)",
+      glow: "rgba(34, 197, 94, 0.26)",
+      pillBg: "#d8f3dc",
+      pillText: "#134e32",
     };
   }
   if (status === "active") {
     return {
-      top: "#ede9fe",
-      left: "#c4b5fd",
-      right: "#8b5cf6",
-      accent: "#6d28d9",
-      pillBg: "#ede9fe",
-      pillText: "#5b21b6",
-      glow: "rgba(124, 58, 237, 0.20)",
+      top: "#dbeafe",
+      topShade: "#bfdbfe",
+      side: "#93c5fd",
+      rim: "#eff6ff",
+      accent: "#1d4ed8",
+      glow: "rgba(59, 130, 246, 0.26)",
+      pillBg: "#ffffff",
+      pillText: "#1e1b2e",
     };
   }
 
@@ -77,534 +107,454 @@ function getPalette(status: NodeStatus = "idle", kind: NodeKind): NodePalette {
     case "database":
     case "storage":
       return {
-        top: "#eef2ff",
-        left: "#dce3fc",
-        right: "#c3cdf7",
-        accent: "#4f46e5",
-        pillBg: "#f4f4f5",
-        pillText: "#27272a",
-        glow: "transparent",
+        top: "#ede9fe",
+        topShade: "#ddd6fe",
+        side: "#c4b5fd",
+        rim: "#f5f3ff",
+        accent: "#6d28d9",
+        glow: "rgba(139, 92, 246, 0.18)",
+        pillBg: "#ffffff",
+        pillText: "#1e1b2e",
       };
     case "queue":
     case "cache":
       return {
-        top: "#ecfeff",
-        left: "#cffafe",
-        right: "#a5f3fc",
-        accent: "#0891b2",
-        pillBg: "#f4f4f5",
-        pillText: "#27272a",
-        glow: "transparent",
+        top: "#fef3c7",
+        topShade: "#fde68a",
+        side: "#fcd34d",
+        rim: "#fffbeb",
+        accent: "#b45309",
+        glow: "rgba(245, 158, 11, 0.18)",
+        pillBg: "#ffffff",
+        pillText: "#1e1b2e",
+      };
+    case "client":
+    case "router":
+      return {
+        top: "#dbeafe",
+        topShade: "#bfdbfe",
+        side: "#93c5fd",
+        rim: "#eff6ff",
+        accent: "#1d4ed8",
+        glow: "rgba(59, 130, 246, 0.18)",
+        pillBg: "#ffffff",
+        pillText: "#1e1b2e",
       };
     default:
       return {
-        top: "#ffffff",
-        left: "#f1edf9",
-        right: "#dfd7f3",
-        accent: "#7c3aed",
-        pillBg: "#f4f4f5",
-        pillText: "#27272a",
-        glow: "transparent",
+        top: "#f3f0fa",
+        topShade: "#e6e0f5",
+        side: "#d1c7ec",
+        rim: "#faf8ff",
+        accent: "#4c1d95",
+        glow: "rgba(109, 40, 217, 0.16)",
+        pillBg: "#ffffff",
+        pillText: "#1e1b2e",
       };
   }
+}
+
+function getTileSize(kind: NodeKind): { w: number; h: number; depth: number } {
+  switch (kind) {
+    case "worker":
+    case "server":
+    case "database":
+      return { w: 128, h: 128, depth: 15 };
+    case "queue":
+    case "storage":
+      return { w: 124, h: 120, depth: 13 };
+    case "client":
+    case "analytics":
+      return { w: 122, h: 118, depth: 13 };
+    default:
+      return { w: 118, h: 116, depth: 12 };
+  }
+}
+
+function wrapSublabel(text: string, maxChars = 16): string[] {
+  if (text.length <= maxChars) return [text];
+  const breakChars = [" ", "=", ",", "·", "/"];
+  let splitIdx = -1;
+  for (let i = Math.min(maxChars, text.length - 1); i >= 6; i--) {
+    if (breakChars.includes(text[i])) {
+      splitIdx = text[i] === " " ? i : i + 1;
+      break;
+    }
+  }
+  if (splitIdx === -1) {
+    const line1 = text.slice(0, maxChars);
+    const rest = text.slice(maxChars);
+    const line2 = rest.length > maxChars - 2 ? `${rest.slice(0, maxChars - 3)}…` : rest;
+    return [line1, line2];
+  }
+  const line1 = text.slice(0, splitIdx).trim();
+  const rest = text.slice(splitIdx).trim();
+  const line2 = rest.length > maxChars - 2 ? `${rest.slice(0, maxChars - 3)}…` : rest;
+  return line2 ? [line1, line2] : [line1];
 }
 
 function getEdgeStyle(edge: DiagramEdge) {
   if (!edge.active) {
     return {
-      stroke: "#c7c0d8",
-      width: 1.8,
-      dash: edge.variant === "dashed" ? "6 6" : undefined,
+      stroke: "#b8b0c4",
+      width: 1.6,
+      dash: "5 5",
       speed: 0,
-      packetColor: "#7c3aed",
+      dotColor: "#7c3aed",
     };
   }
   switch (edge.variant) {
     case "fast":
       return {
-        stroke: "#059669",
-        width: 2.6,
+        stroke: INK,
+        width: 2,
         dash: undefined,
-        speed: 0.44,
-        packetColor: "#10b981",
+        speed: 0.36,
+        dotColor: "#22c55e",
       };
     case "bottleneck":
       return {
-        stroke: "#d97706",
-        width: 2.8,
+        stroke: "#b45309",
+        width: 2,
         dash: undefined,
-        speed: 0.17,
-        packetColor: "#f59e0b",
+        speed: 0.16,
+        dotColor: "#f59e0b",
       };
     case "error":
       return {
-        stroke: "#e11d48",
-        width: 2.8,
-        dash: "7 5",
-        speed: 0.26,
-        packetColor: "#f43f5e",
+        stroke: "#be123c",
+        width: 2,
+        dash: "6 4",
+        speed: 0.24,
+        dotColor: "#f43f5e",
       };
     case "dashed":
       return {
-        stroke: "#7c3aed",
-        width: 2.2,
-        dash: "6 5",
-        speed: 0.3,
-        packetColor: "#8b5cf6",
+        stroke: "#6d28d9",
+        width: 1.8,
+        dash: "5 4",
+        speed: 0.26,
+        dotColor: "#8b5cf6",
       };
     default:
       return {
         stroke: INK,
-        width: 2.3,
+        width: 2,
         dash: undefined,
-        speed: 0.32,
-        packetColor: "#7c3aed",
+        speed: 0.28,
+        dotColor: "#f59e0b",
       };
   }
 }
 
 /**
- * 1. Reusable Isometric Primitive Kit
+ * Compute topological flow-order reveal timestamps for nodes, edges, pills, and packets.
  */
-function IsoBox({
-  w = 34,
-  d = 34,
-  h = 24,
-  palette,
-  microHardware = false,
-}: {
-  w?: number;
-  d?: number;
-  h?: number;
-  palette: NodePalette;
-  microHardware?: boolean;
-}) {
-  const dx = w * 0.866;
-  const dy = w * 0.5;
-  const ex = d * 0.866;
-  const ey = d * 0.5;
+function computeRevealTimeline(nodes: DiagramNode[], edges: DiagramEdge[]) {
+  const nodeRevealMs = new Map<string, number>();
+  const edgeRevealMs = new Map<string, number>();
+  const pillRevealMs = new Map<string, number>();
+  const edgePacketStartMs = new Map<string, number>();
 
-  const top = `0,${-h - dy} ${ex},${-h - dy + ey} 0,${-h - dy + ey + dy} ${-dx},${-h - dy + dy}`;
-  const left = `${-dx},${-h} 0,${-h + dy} 0,${dy} ${-dx},0`;
-  const right = `0,${-h + dy} ${ex},${-h} ${ex},0 0,${dy}`;
-  const shadow = `4,${dy + 6} ${ex + 6},${6} 4,${-dy + 6} ${-dx + 4},${6}`;
-
-  return (
-    <g>
-      <polygon points={shadow} fill="rgba(30,27,46,0.10)" />
-      {palette.glow !== "transparent" && (
-        <ellipse cx="0" cy="0" rx={w + 14} ry={d * 0.8 + 8} fill={palette.glow} />
-      )}
-      <polygon
-        points={left}
-        fill={palette.left}
-        stroke={INK}
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <polygon
-        points={right}
-        fill={palette.right}
-        stroke={INK}
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <polygon
-        points={top}
-        fill={palette.top}
-        stroke={INK}
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      {microHardware && (
-        <g>
-          {/* Status LED on left face */}
-          <circle
-            cx={-dx * 0.55}
-            cy={-h * 0.45 + dy * 0.5}
-            r="2.6"
-            fill={palette.accent}
-            stroke={INK}
-            strokeWidth="1"
-          />
-          {/* Two horizontal vent slits on right face */}
-          <line
-            x1={ex * 0.25}
-            y1={-h * 0.45 + ey * 0.25}
-            x2={ex * 0.72}
-            y2={-h * 0.45 + ey * 0.72 * -0.1}
-            stroke={INK}
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            opacity="0.5"
-          />
-          <line
-            x1={ex * 0.25}
-            y1={-h * 0.2 + ey * 0.25}
-            x2={ex * 0.72}
-            y2={-h * 0.2 + ey * 0.72 * -0.1}
-            stroke={INK}
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            opacity="0.5"
-          />
-        </g>
-      )}
-    </g>
-  );
-}
-
-function IsoCylinder({
-  r = 32,
-  h = 34,
-  palette,
-  uid,
-}: {
-  r?: number;
-  h?: number;
-  palette: NodePalette;
-  uid: string;
-}) {
-  const ry = Math.round(r * 0.34);
-  const gradId = `cyl-${uid}`;
-  return (
-    <g>
-      <defs>
-        <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor={palette.left} />
-          <stop offset="65%" stopColor={palette.left} />
-          <stop offset="100%" stopColor={palette.right} />
-        </linearGradient>
-      </defs>
-      <ellipse cx="4" cy={h * 0.45 + 6} rx={r + 4} ry={ry + 2} fill="rgba(30,27,46,0.11)" />
-      {palette.glow !== "transparent" && (
-        <ellipse cx="0" cy="0" rx={r + 12} ry={h * 0.8} fill={palette.glow} />
-      )}
-      <path
-        d={`M ${-r} ${-h * 0.45} L ${-r} ${h * 0.45} C ${-r} ${h * 0.45 + ry} ${r} ${h * 0.45 + ry} ${r} ${h * 0.45} L ${r} ${-h * 0.45} Z`}
-        fill={`url(#${gradId})`}
-        stroke={INK}
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      {/* Stacked disk rings */}
-      <path
-        d={`M ${-r} ${-h * 0.12} C ${-r} ${-h * 0.12 + ry} ${r} ${-h * 0.12 + ry} ${r} ${-h * 0.12}`}
-        fill="none"
-        stroke={INK}
-        strokeWidth="1.2"
-        opacity="0.35"
-      />
-      <path
-        d={`M ${-r} ${h * 0.16} C ${-r} ${h * 0.16 + ry} ${r} ${h * 0.16 + ry} ${r} ${h * 0.16}`}
-        fill="none"
-        stroke={INK}
-        strokeWidth="1.2"
-        opacity="0.35"
-      />
-      <ellipse
-        cx="0"
-        cy={-h * 0.45}
-        rx={r}
-        ry={ry}
-        fill={palette.top}
-        stroke={INK}
-        strokeWidth="1.5"
-      />
-    </g>
-  );
-}
-
-function IsoLayer({
-  w = 38,
-  d = 38,
-  palette,
-}: {
-  w?: number;
-  d?: number;
-  palette: NodePalette;
-}) {
-  return (
-    <g>
-      <IsoBox w={w} d={d} h={8} palette={palette} />
-      <g transform="translate(0, -12)">
-        <IsoBox w={w} d={d} h={8} palette={palette} />
-      </g>
-      <circle cx="-10" cy="-22" r="2.2" fill={palette.accent} />
-      <circle cx="0" cy="-22" r="2.2" fill={palette.accent} />
-      <circle cx="10" cy="-22" r="2.2" fill={palette.accent} />
-    </g>
-  );
-}
-
-function IsoPartitionLog({
-  w = 38,
-  d = 38,
-  palette,
-}: {
-  w?: number;
-  d?: number;
-  palette: NodePalette;
-}) {
-  return (
-    <g>
-      <IsoBox w={w} d={d} h={14} palette={palette} />
-      {/* 3 divided partition lanes (P0, P1, P2) along the isometric top face */}
-      {[-10, 0, 10].map((offset, i) => (
-        <g key={offset}>
-          <line
-            x1={-18 + offset * 0.6}
-            y1={-22 - offset * 0.35}
-            x2={14 + offset * 0.6}
-            y2={-38 - offset * 0.35}
-            stroke={INK}
-            strokeWidth="1.2"
-            opacity="0.5"
-          />
-          <circle
-            cx={-2 + offset * 0.7}
-            cy={-29 - offset * 0.35}
-            r="2.2"
-            fill={i === 1 ? palette.accent : "#fffdf8"}
-            stroke={INK}
-            strokeWidth="0.9"
-          />
-        </g>
-      ))}
-    </g>
-  );
-}
-
-function IsometricNodeArt({
-  kind,
-  palette,
-  uid,
-}: {
-  kind: NodeKind;
-  palette: NodePalette;
-  uid: string;
-}) {
-  // 1. Database (Warehouse / Postgres): Multi-tier 2.5D cylinder with glowing data rings
-  if (kind === "database") {
-    return <IsoCylinder r={32} h={36} palette={palette} uid={uid} />;
+  if (nodes.length === 0) {
+    return { nodeRevealMs, edgeRevealMs, pillRevealMs, edgePacketStartMs };
   }
 
-  // 2. Storage (S3 / Parquet Lake): 2.5D isometric bucket/crate with Parquet column stripes
-  if (kind === "storage") {
-    return (
-      <g>
-        <IsoBox w={34} d={34} h={24} palette={palette} />
-        {/* Columnar Parquet stripes on top face */}
-        <polygon points="-14,-34 -6,-38 14,-28 6,-24" fill={palette.accent} opacity="0.75" stroke={INK} strokeWidth="0.9" />
-        <polygon points="-4,-39 4,-43 24,-33 16,-29" fill="#ffffff" opacity="0.85" stroke={INK} strokeWidth="0.9" />
-        {/* Bucket handle / label plate on front-left */}
-        <polygon points="-24,-10 -6,-1 -6,7 -24,-2" fill="#ffffff" opacity="0.85" stroke={INK} strokeWidth="1" />
-      </g>
-    );
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const inDegree = new Map<string, number>(nodes.map((n) => [n.id, 0]));
+  const outEdges = new Map<string, DiagramEdge[]>(nodes.map((n) => [n.id, []]));
+
+  for (const e of edges) {
+    if (!nodeById.has(e.from) || !nodeById.has(e.to)) continue;
+    inDegree.set(e.to, (inDegree.get(e.to) ?? 0) + 1);
+    outEdges.get(e.from)!.push(e);
   }
 
-  // 3. Queue (Kafka / Kinesis): 3-lane partitioned log with message blocks
-  if (kind === "queue") {
-    return <IsoPartitionLog w={40} d={36} palette={palette} />;
+  // Sort outgoing edges by target y then x for rhythmic top-to-bottom fan-out
+  for (const list of outEdges.values()) {
+    list.sort((a, b) => {
+      const na = nodeById.get(a.to)!;
+      const nb = nodeById.get(b.to)!;
+      return na.y !== nb.y ? na.y - nb.y : na.x - nb.x;
+    });
   }
 
-  // 4. Cache (Redis / Memory): Stacked high-speed memory plates with pins
-  if (kind === "cache") {
-    return (
-      <g>
-        <IsoLayer w={36} d={36} palette={palette} />
-        {/* Memory pins along front-left edge */}
-        {[-18, -10, -2, 6].map((px, i) => (
-          <line
-            key={px}
-            x1={px}
-            y1={2 + i * 3.5}
-            x2={px}
-            y2={7 + i * 3.5}
-            stroke={INK}
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-        ))}
-      </g>
-    );
+  // Root nodes (no incoming edges), breaking ties left-to-right
+  let roots = nodes
+    .filter((n) => (inDegree.get(n.id) ?? 0) === 0)
+    .sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y));
+
+  if (roots.length === 0) {
+    const sorted = [...nodes].sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y));
+    roots = [sorted[0]];
   }
 
-  // 5. Client (Laptop / SQL Editor): True 2.5D isometric laptop
-  if (kind === "client") {
-    return (
-      <g>
-        <ellipse cx="4" cy="24" rx="34" ry="11" fill="rgba(30,27,46,0.11)" />
-        {palette.glow !== "transparent" && (
-          <ellipse cx="0" cy="0" rx="42" ry="30" fill={palette.glow} />
-        )}
-        {/* Isometric keyboard base */}
-        <polygon
-          points="0,2 34,16 0,30 -34,16"
-          fill={palette.right}
-          stroke={INK}
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        />
-        <polygon
-          points="0,5 24,15 0,25 -24,15"
-          fill={palette.left}
-          stroke={INK}
-          strokeWidth="0.9"
-          opacity="0.7"
-        />
-        {/* Angled laptop screen */}
-        <polygon
-          points="-32,12 -32,-22 2,-36 2,-2"
-          fill={palette.top}
-          stroke={INK}
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-        <polygon
-          points="-27,7 -27,-17 -3,-28 -3,-4"
-          fill="#1e1b2e"
-          stroke={INK}
-          strokeWidth="1"
-        />
-        {/* SQL lines on screen */}
-        <line x1="-22" y1="-13" x2="-8" y2="-19" stroke="#34d399" strokeWidth="2.2" strokeLinecap="round" />
-        <line x1="-22" y1="-6" x2="-10" y2="-11" stroke="#a78bfa" strokeWidth="2" strokeLinecap="round" />
-        <line x1="-22" y1="1" x2="-13" y2="-3" stroke="#e2e8f0" strokeWidth="1.6" strokeLinecap="round" />
-      </g>
-    );
+  const queue: string[] = [];
+  roots.forEach((r, idx) => {
+    nodeRevealMs.set(r.id, idx * SIBLING_STAGGER_MS);
+    queue.push(r.id);
+  });
+
+  // Topological BFS propagation
+  const visited = new Set<string>();
+  while (queue.length > 0) {
+    // Always process earliest scheduled node next
+    queue.sort((a, b) => (nodeRevealMs.get(a) ?? 0) - (nodeRevealMs.get(b) ?? 0));
+    const u = queue.shift()!;
+    if (visited.has(u)) continue;
+    visited.add(u);
+
+    const tU = nodeRevealMs.get(u) ?? 0;
+    const outgoing = outEdges.get(u) ?? [];
+
+    outgoing.forEach((edge, idx) => {
+      const tEdge = tU + DROP_MS * 0.78 + idx * SIBLING_STAGGER_MS;
+      const prevEdgeT = edgeRevealMs.get(edge.id);
+      if (prevEdgeT === undefined || tEdge < prevEdgeT) {
+        edgeRevealMs.set(edge.id, tEdge);
+      }
+
+      const tTarget = tEdge + EDGE_DRAW_MS * 0.85;
+      const prevTargetT = nodeRevealMs.get(edge.to);
+      if (prevTargetT === undefined || tTarget < prevTargetT) {
+        nodeRevealMs.set(edge.to, tTarget);
+        if (!visited.has(edge.to)) {
+          queue.push(edge.to);
+        }
+      }
+    });
   }
 
-  // 6. Router (Gateway / Load Balancer): 2.5D network switch with dual antennas
-  if (kind === "router") {
-    return (
-      <g>
-        <IsoBox w={36} d={26} h={12} palette={palette} />
-        {/* Dual antennas */}
-        <line x1="-14" y1="-26" x2="-14" y2="-44" stroke={INK} strokeWidth="2" strokeLinecap="round" />
-        <circle cx="-14" cy="-46" r="2.8" fill={palette.accent} stroke={INK} strokeWidth="1.1" />
-        <line x1="12" y1="-28" x2="12" y2="-46" stroke={INK} strokeWidth="2" strokeLinecap="round" />
-        <circle cx="12" cy="-48" r="2.8" fill={palette.accent} stroke={INK} strokeWidth="1.1" />
-      </g>
-    );
+  // Any disconnected nodes enter cleanly after the main flow
+  const maxReached = Math.max(0, ...Array.from(nodeRevealMs.values()));
+  const unreached = nodes
+    .filter((n) => !nodeRevealMs.has(n.id))
+    .sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y));
+  unreached.forEach((n, idx) => {
+    nodeRevealMs.set(n.id, maxReached + (idx + 1) * SIBLING_STAGGER_MS);
+  });
+
+  // Ensure every edge has a reveal time
+  for (const e of edges) {
+    if (!edgeRevealMs.has(e.id)) {
+      const tFrom = nodeRevealMs.get(e.from) ?? 0;
+      edgeRevealMs.set(e.id, tFrom + DROP_MS * 0.78);
+    }
   }
 
-  // 7. Analytics (BI / Dashboard): 2.5D monitor with bar chart
-  if (kind === "analytics") {
-    return (
-      <g>
-        <ellipse cx="3" cy="25" rx="32" ry="10" fill="rgba(30,27,46,0.11)" />
-        {palette.glow !== "transparent" && (
-          <ellipse cx="0" cy="0" rx="42" ry="30" fill={palette.glow} />
-        )}
-        {/* Stand */}
-        <polygon points="-8,18 8,18 14,26 -14,26" fill={palette.right} stroke={INK} strokeWidth="1.4" />
-        {/* Display */}
-        <rect x="-30" y="-24" width="60" height="40" rx="6" fill={palette.top} stroke={INK} strokeWidth="1.6" />
-        <rect x="-24" y="-18" width="48" height="28" rx="3" fill="#ffffff" stroke={INK} strokeWidth="1" />
-        {/* Bar chart */}
-        <rect x="-17" y="-2" width="7" height="10" rx="1.5" fill="#c4b5fd" stroke={INK} strokeWidth="0.9" />
-        <rect x="-5" y="-9" width="7" height="17" rx="1.5" fill={palette.accent} stroke={INK} strokeWidth="0.9" />
-        <rect x="7" y="-14" width="7" height="22" rx="1.5" fill="#34d399" stroke={INK} strokeWidth="0.9" />
-      </g>
-    );
+  // Cap total cascade duration around ~1.8s so large graphs stay snappy
+  let rawEnd = 0;
+  for (const t of nodeRevealMs.values()) {
+    rawEnd = Math.max(rawEnd, t + DROP_MS + 100);
+  }
+  for (const t of edgeRevealMs.values()) {
+    rawEnd = Math.max(rawEnd, t + EDGE_DRAW_MS);
+  }
+  const scale = rawEnd > MAX_CASCADE_MS ? MAX_CASCADE_MS / rawEnd : 1;
+
+  if (scale < 1) {
+    for (const [id, t] of nodeRevealMs.entries()) {
+      nodeRevealMs.set(id, t * scale);
+    }
+    for (const [id, t] of edgeRevealMs.entries()) {
+      edgeRevealMs.set(id, t * scale);
+    }
   }
 
-  // 8. Alert (DLQ / Circuit Breaker): 2.5D warning beacon
-  if (kind === "alert") {
-    return (
-      <g>
-        <ellipse cx="3" cy="24" rx="30" ry="9" fill="rgba(225,29,72,0.16)" />
-        <polygon
-          points="0,-28 32,18 -32,18"
-          fill={palette.top}
-          stroke={INK}
-          strokeWidth="1.8"
-          strokeLinejoin="round"
-        />
-        <line x1="0" y1="-11" x2="0" y2="4" stroke={palette.accent} strokeWidth="3.5" strokeLinecap="round" />
-        <circle cx="0" cy="11" r="2.4" fill={palette.accent} />
-      </g>
-    );
+  // Pill pops in ~100ms after its tile settles
+  for (const [id, t] of nodeRevealMs.entries()) {
+    pillRevealMs.set(id, t + DROP_MS * scale + 100 * scale);
   }
 
-  // 9. Worker / Server: 2.5D compute rack with 3 blades & status LEDs
-  return (
-    <g>
-      <IsoBox w={34} d={34} h={28} palette={palette} microHardware />
-      {/* Rack blade seam */}
-      <path d="M -29 -14 L 0 0 L 29 -14" fill="none" stroke={INK} strokeWidth="1.1" opacity="0.45" />
-    </g>
-  );
+  // Continuous packet looping starts only after source, edge, and target finish revealing
+  for (const e of edges) {
+    const tFromDone = (nodeRevealMs.get(e.from) ?? 0) + DROP_MS * scale;
+    const tEdgeDone = (edgeRevealMs.get(e.id) ?? 0) + EDGE_DRAW_MS * scale;
+    const tToDone = (nodeRevealMs.get(e.to) ?? 0) + DROP_MS * scale;
+    edgePacketStartMs.set(e.id, Math.max(tFromDone, tEdgeDone, tToDone));
+  }
+
+  return { nodeRevealMs, edgeRevealMs, pillRevealMs, edgePacketStartMs };
 }
 
 /**
- * 2. Snap Links to the Isometric Grid (30° and 150° axes + quadratic Q corner curves)
+ * Map (x, y) [0..100] onto a horizontal left-to-right isometric progression
+ * with generous vertical separation between stacked branches.
  */
-function buildIsoTracePath(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  trimStart = 46,
-  trimEnd = 50
-) {
+function projectIsoPoint(xPct: number, yPct: number) {
+  const dx = (xPct - 50) / 17.5;
+  const dy = (yPct - 50) / 15.2;
+  const u = dx + dy;
+  const v = -dx + dy;
+  const step = 108;
+  const sx = VIEW_W / 2 + (u - v) * step * 0.866;
+  const sy = VIEW_H / 2 + (u + v) * step * 0.5;
+  return { sx, sy, depth: u + v + dx * 0.01 };
+}
+
+/**
+ * Clean isometric trunk-and-branch routing with Q-rounded bends,
+ * entering straight into the target's left-facing edge without end-hooks.
+ */
+function buildIsoTracePath(x1: number, y1: number, x2: number, y2: number) {
   const dx = x2 - x1;
   const dy = y2 - y1;
-  const dist = Math.hypot(dx, dy) || 1;
-  const ux = dx / dist;
-  const uy = dy / dist;
 
-  const sx = x1 + ux * Math.min(trimStart, dist * 0.34);
-  const sy = y1 + uy * Math.min(trimStart, dist * 0.34);
-  const ex = x2 - ux * Math.min(trimEnd, dist * 0.34);
-  const ey = y2 - uy * Math.min(trimEnd, dist * 0.34);
+  if (dx > 60) {
+    const sx = x1 + 82;
+    const sy = y1;
+    const ex = x2 - 86;
+    const ey = y2;
+    const spanX = ex - sx;
+    const spanY = ey - sy;
 
-  const sdx = ex - sx;
-  const sdy = ey - sy;
+    if (spanX <= 12 || Math.abs(spanY) < 8) {
+      return {
+        d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`,
+        mx: (sx + ex) / 2,
+        my: (sy + ey) / 2,
+      };
+    }
 
-  // Already aligned closely to horizontal or 30° iso axis
-  if (Math.abs(sdy) < 18) {
+    const idealIsoRun = Math.abs(spanY) / ISO_SLOPE;
+    const availForDiag = Math.max(18, spanX - 42);
+    const diagRun = Math.min(availForDiag, idealIsoRun);
+    const trunkLen = Math.max(18, (spanX - diagRun) * 0.42);
+
+    const bx = sx + trunkLen;
+    const kx = bx + diagRun;
+    const r1 = Math.min(12, trunkLen * 0.55, Math.abs(spanY) * 0.35);
+    const r2 = Math.min(12, (ex - kx) * 0.55, Math.abs(spanY) * 0.35);
+
+    const dDiag = Math.hypot(kx - bx, spanY) || 1;
+    const ux = (kx - bx) / dDiag;
+    const uy = spanY / dDiag;
+
+    const p1x = bx - r1;
+    const p1y = sy;
+    const p2x = bx + ux * r1;
+    const p2y = sy + uy * r1;
+
+    const p3x = kx - ux * r2;
+    const p3y = ey - uy * r2;
+    const p4x = kx + r2;
+    const p4y = ey;
+
     return {
-      d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`,
-      mx: (sx + ex) / 2,
+      d: [
+        `M ${sx.toFixed(1)} ${sy.toFixed(1)}`,
+        `L ${p1x.toFixed(1)} ${p1y.toFixed(1)}`,
+        `Q ${bx.toFixed(1)} ${sy.toFixed(1)} ${p2x.toFixed(1)} ${p2y.toFixed(1)}`,
+        `L ${p3x.toFixed(1)} ${p3y.toFixed(1)}`,
+        `Q ${kx.toFixed(1)} ${ey.toFixed(1)} ${p4x.toFixed(1)} ${p4y.toFixed(1)}`,
+        `L ${ex.toFixed(1)} ${ey.toFixed(1)}`,
+      ].join(" "),
+      mx: (bx + kx) / 2,
       my: (sy + ey) / 2,
     };
   }
 
-  // Solve intersection of 30° ray from start and 150° ray to end:
-  // x_c = (sx + ex)/2 + (ey - sy)/(2*tan30), y_c = (sy + ey)/2 + (ex - sx)*tan30/2
-  const xc = (sx + ex) / 2 + (ey - sy) / (2 * ISO_SLOPE);
-  const yc = (sy + ey) / 2 + (ex - sx) * (ISO_SLOPE / 2);
-
-  // Clamp bend if it overshoots canvas bounds; fall back to clean dog-leg
-  const useIso =
-    xc > 20 && xc < VIEW_W - 20 && yc > 20 && yc < VIEW_H - 20 && Math.abs(sdx) > 30;
-  const cx = useIso ? xc : sx + sdx * 0.55;
-  const cy = useIso ? yc : sy;
-
-  const d1 = Math.hypot(cx - sx, cy - sy) || 1;
-  const d2 = Math.hypot(ex - cx, ey - cy) || 1;
-  const r = Math.min(16, d1 * 0.35, d2 * 0.35);
-
-  const p1x = cx - ((cx - sx) / d1) * r;
-  const p1y = cy - ((cy - sy) / d1) * r;
-  const p2x = cx + ((ex - cx) / d2) * r;
-  const p2y = cy + ((ey - cy) / d2) * r;
+  const dist = Math.hypot(dx, dy) || 1;
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const sx = x1 + ux * Math.min(68, dist * 0.32);
+  const sy = y1 + uy * Math.min(54, dist * 0.32);
+  const ex = x2 - ux * Math.min(72, dist * 0.32);
+  const ey = y2 - uy * Math.min(58, dist * 0.32);
 
   return {
-    d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${p1x.toFixed(1)} ${p1y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${p2x.toFixed(1)} ${p2y.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`,
-    mx: (cx + ex) / 2,
-    my: (cy + ey) / 2,
+    d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`,
+    mx: (sx + ex) / 2,
+    my: (sy + ey) / 2,
   };
 }
 
-function parsePct(badge?: string): number | null {
-  if (!badge) return null;
-  const m = badge.match(/(\d{1,3})\s*%/);
-  if (!m) return null;
-  const n = Number(m[1]);
-  return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : null;
+function isBatchEdge(edge: DiagramEdge, toNode?: DiagramNode): boolean {
+  const lbl = (edge.label ?? "").toLowerCase();
+  if (
+    lbl.includes("batch") ||
+    lbl.includes("parquet") ||
+    lbl.includes("flush") ||
+    lbl.includes("etl") ||
+    lbl.includes("load")
+  ) {
+    return true;
+  }
+  return toNode?.kind === "storage" || toNode?.kind === "analytics";
+}
+
+function TileGlyph({ kind, color }: { kind: NodeKind; color: string }) {
+  switch (kind) {
+    case "database":
+      return (
+        <g stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <ellipse cx="0" cy="-6" rx="9" ry="3.4" />
+          <path d="M -9 -6 L -9 5 C -9 7.2 9 7.2 9 5 L 9 -6" />
+          <path d="M -9 -0.5 C -9 1.6 9 1.6 9 -0.5" />
+        </g>
+      );
+    case "storage":
+      return (
+        <g stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="-9" y="-8" width="18" height="16" rx="3" />
+          <line x1="-3" y1="-8" x2="-3" y2="8" />
+          <line x1="3" y1="-8" x2="3" y2="8" />
+        </g>
+      );
+    case "queue":
+      return (
+        <g stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="-10" y="-7" width="20" height="14" rx="2.5" />
+          <line x1="-4" y1="-7" x2="-4" y2="7" />
+          <line x1="4" y1="-7" x2="4" y2="7" />
+        </g>
+      );
+    case "cache":
+      return (
+        <g stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <polygon points="1,-9 -7,1 0,1 -2,9 7,-1 0,-1" />
+        </g>
+      );
+    case "client":
+      return (
+        <g stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="0" cy="-5" r="4" />
+          <path d="M -8 7 C -8 2 8 2 8 7" />
+        </g>
+      );
+    case "router":
+      return (
+        <g stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="0" cy="0" r="3" />
+          <path d="M 0 -9 L 0 -3 M -7 6 L -2 2 M 7 6 L 2 2" />
+        </g>
+      );
+    case "analytics":
+      return (
+        <g stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <line x1="-7" y1="6" x2="-7" y2="1" />
+          <line x1="0" y1="6" x2="0" y2="-5" />
+          <line x1="7" y1="6" x2="7" y2="-2" />
+        </g>
+      );
+    case "alert":
+      return (
+        <g stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M 0 -8 L 9 7 L -9 7 Z" />
+          <line x1="0" y1="-3" x2="0" y2="2" />
+          <circle cx="0" cy="4.8" r="0.6" fill={color} />
+        </g>
+      );
+    default:
+      return (
+        <g stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="-9" y="-7" width="18" height="6" rx="2" />
+          <rect x="-9" y="1" width="18" height="6" rx="2" />
+          <circle cx="-5" cy="-4" r="0.8" fill={color} />
+          <circle cx="-5" cy="4" r="0.8" fill={color} />
+        </g>
+      );
+  }
 }
 
 export default function StepDiagram({
@@ -622,36 +572,62 @@ export default function StepDiagram({
   const [selection, setSelection] = useState<{ key: string; id: string } | null>(null);
   const selectedNodeId = selection?.key === stepKey ? selection.id : null;
 
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const sceneGroupRef = useRef<SVGGElement | null>(null);
+
+  // Edge animation & reveal refs
+  const edgeGroupRefs = useRef<Map<string, SVGGElement>>(new Map());
   const pathRefs = useRef<Map<string, SVGPathElement>>(new Map());
+  const edgeLabelRefs = useRef<Map<string, SVGGElement>>(new Map());
+  const packetGroupRefs = useRef<Map<string, SVGGElement>>(new Map());
   const packetRefs = useRef<Map<string, SVGElement>>(new Map());
-  const nodeRefs = useRef<Map<string, SVGGElement>>(new Map());
+  const trailRefs = useRef<Map<string, SVGCircleElement>>(new Map());
+
+  // Node animation & reveal refs
+  const nodeDropRefs = useRef<Map<string, SVGGElement>>(new Map());
+  const nodeShadowRefs = useRef<Map<string, SVGGElement>>(new Map());
+  const nodeGlowRefs = useRef<Map<string, SVGGElement>>(new Map());
+  const nodePressRefs = useRef<Map<string, SVGGElement>>(new Map());
+  const nodePillRefs = useRef<Map<string, SVGGElement>>(new Map());
+  const rimRefs = useRef<Map<string, SVGRectElement>>(new Map());
+
+  // Timeline state refs
+  const revealStartRef = useRef<number>(0);
+  const snappedRef = useRef<boolean>(false);
   const phaseRef = useRef<Map<string, number>>(new Map());
   const impactUntilRef = useRef<Map<string, number>>(new Map());
 
-  const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
-  const selectedNode = selectedNodeId ? nodeMap.get(selectedNodeId) ?? null : null;
+  const snapRevealToSettled = useCallback(() => {
+    snappedRef.current = true;
+  }, []);
+
+  const projectedMap = useMemo(() => {
+    const map = new Map<
+      string,
+      { node: DiagramNode; sx: number; sy: number; depth: number }
+    >();
+    for (const n of nodes) {
+      const { sx, sy, depth } = projectIsoPoint(n.x, n.y);
+      map.set(n.id, { node: n, sx, sy, depth });
+    }
+    return map;
+  }, [nodes]);
+
+  const sortedProjected = useMemo(
+    () => Array.from(projectedMap.values()).sort((a, b) => a.depth - b.depth),
+    [projectedMap]
+  );
+
+  const timeline = useMemo(
+    () => computeRevealTimeline(nodes, edges),
+    [nodes, edges]
+  );
+
+  const selectedNode = selectedNodeId
+    ? projectedMap.get(selectedNodeId)?.node ?? null
+    : null;
   const hasAnyActiveNode = nodes.some((n) => n.status && n.status !== "idle");
 
-  // Distinguish streaming edges (3-dot trails) vs. batch/Parquet edges (isometric mini-blocks)
-  const isStreamingEdge = useCallback(
-    (edge: DiagramEdge) => {
-      const fromKind = nodeMap.get(edge.from)?.kind;
-      const toKind = nodeMap.get(edge.to)?.kind;
-      if (fromKind === "queue" || toKind === "queue") return true;
-      const lbl = (edge.label ?? "").toLowerCase();
-      return /cdc|stream|event|\/s|ping|kafka|flink|wal/.test(lbl);
-    },
-    [nodeMap]
-  );
-
-  // 5. Painter's sorting: back-to-front by isometric depth (x + y)
-  const sortedNodes = useMemo(
-    () => [...nodes].sort((a, b) => a.x + a.y - (b.x + b.y)),
-    [nodes]
-  );
-
-  // 5. getBBox() Fit helper with ~14% padding
   const fitViewport = useCallback(() => {
     const grp = sceneGroupRef.current;
     if (!grp) {
@@ -666,16 +642,16 @@ export default function StepDiagram({
         setPan({ x: 0, y: 0 });
         return;
       }
-      const pad = 1.14;
+      const pad = 1.15;
       const scaleX = VIEW_W / (bbox.width * pad);
       const scaleY = VIEW_H / (bbox.height * pad);
-      const nextZoom = Math.min(1.25, Math.max(0.75, Math.min(scaleX, scaleY)));
+      const nextZoom = Math.min(1.25, Math.max(0.55, Math.min(scaleX, scaleY)));
       const cx = bbox.x + bbox.width / 2;
       const cy = bbox.y + bbox.height / 2;
-      setZoom(Number(nextZoom.toFixed(2)));
+      setZoom(Number(nextZoom.toFixed(3)));
       setPan({
-        x: Math.round((VIEW_W / 2 - cx) * nextZoom * 0.45),
-        y: Math.round((VIEW_H / 2 - cy) * nextZoom * 0.45),
+        x: Math.round((VIEW_W / 2 - cx) * nextZoom),
+        y: Math.round((VIEW_H / 2 - cy) * nextZoom),
       });
     } catch {
       setZoom(1);
@@ -683,21 +659,59 @@ export default function StepDiagram({
     }
   }, []);
 
-  const activeEdgesMeta = useMemo(
+  // Lock in camera framing using settled node coordinates before starting the cascade
+  useLayoutEffect(() => {
+    for (const n of nodes) {
+      const dropEl = nodeDropRefs.current.get(n.id);
+      if (dropEl) {
+        dropEl.setAttribute("transform", "translate(0, 0)");
+      }
+    }
+    snappedRef.current = false;
+    revealStartRef.current = performance.now();
+    phaseRef.current.clear();
+    impactUntilRef.current.clear();
+
+    const raf = window.requestAnimationFrame(() => {
+      for (const n of nodes) {
+        const dropEl = nodeDropRefs.current.get(n.id);
+        if (dropEl) {
+          dropEl.setAttribute("transform", "translate(0, 0)");
+        }
+      }
+      fitViewport();
+      revealStartRef.current = performance.now();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [stepKey, nodes, fitViewport]);
+
+  const edgesMeta = useMemo(
     () =>
-      edges
-        .filter((e) => e.active)
-        .map((e) => ({
+      edges.map((e) => {
+        const toNode = nodes.find((n) => n.id === e.to);
+        const style = getEdgeStyle(e);
+        const markerId = !e.active
+          ? "url(#iso-arrow-idle)"
+          : e.variant === "bottleneck"
+          ? "url(#iso-arrow-warn)"
+          : e.variant === "error"
+          ? "url(#iso-arrow-err)"
+          : "url(#iso-arrow-ink)";
+        return {
           id: e.id,
           to: e.to,
-          count: e.packets ?? 3,
-          speed: getEdgeStyle(e).speed,
-          streaming: isStreamingEdge(e),
-        })),
-    [edges, isStreamingEdge]
+          active: Boolean(e.active),
+          count: e.active ? e.packets ?? 3 : 0,
+          speed: style.speed,
+          dash: style.dash,
+          markerId,
+          batch: isBatchEdge(e, toNode),
+        };
+      }),
+    [edges, nodes]
   );
 
-  // 3. Impact Physics inside requestAnimationFrame (stagger + visual trails + target bump)
+  // Unified 60fps loop: sequential reveal choreography + packet trails + keycap impact physics
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
@@ -705,12 +719,94 @@ export default function StepDiagram({
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
+      const elapsed = snappedRef.current
+        ? Number.POSITIVE_INFINITY
+        : Math.max(0, now - revealStartRef.current);
 
-      for (const meta of activeEdgesMeta) {
+      // 1. Node Stage 1 & 3: Drop-in + expanding shadow + floating pill pop-in
+      for (const n of nodes) {
+        const startMs = timeline.nodeRevealMs.get(n.id) ?? 0;
+        const p = Math.max(0, Math.min(1, (elapsed - startMs) / DROP_MS));
+        const eased = easeOutCubic(p);
+
+        const isActive = Boolean(n.status && n.status !== "idle");
+        const targetOpacity = hasAnyActiveNode && !isActive ? 0.35 : 1;
+
+        const dropEl = nodeDropRefs.current.get(n.id);
+        if (dropEl) {
+          const dy = -14 * (1 - eased);
+          dropEl.setAttribute("transform", `translate(0, ${dy.toFixed(2)})`);
+          dropEl.setAttribute("opacity", (targetOpacity * eased).toFixed(3));
+        }
+
+        const shadowEl = nodeShadowRefs.current.get(n.id);
+        if (shadowEl) {
+          const sScale = 0.72 + 0.28 * eased;
+          shadowEl.setAttribute("opacity", (targetOpacity * eased).toFixed(3));
+          shadowEl.setAttribute("transform", `scale(${sScale.toFixed(3)})`);
+        }
+
+        const glowEl = nodeGlowRefs.current.get(n.id);
+        if (glowEl) {
+          glowEl.setAttribute("opacity", eased.toFixed(3));
+        }
+
+        const pillEl = nodePillRefs.current.get(n.id);
+        if (pillEl) {
+          const pillStart = timeline.pillRevealMs.get(n.id) ?? startMs + DROP_MS + 100;
+          const pp = Math.max(0, Math.min(1, (elapsed - pillStart) / PILL_POP_MS));
+          const pScale = 0.85 + 0.15 * easeOutBack(pp);
+          pillEl.setAttribute("opacity", easeOutCubic(pp).toFixed(3));
+          pillEl.setAttribute("transform", `scale(${pScale.toFixed(3)})`);
+        }
+      }
+
+      // 2. Stage 2 & Packet Loop: Edge draw-on via stroke-dashoffset + post-reveal packets
+      for (const meta of edgesMeta) {
+        const edgeStart = timeline.edgeRevealMs.get(meta.id) ?? 0;
+        const ep = Math.max(0, Math.min(1, (elapsed - edgeStart) / EDGE_DRAW_MS));
+        const easedEdge = easeOutCubic(ep);
+
+        const edgeGrp = edgeGroupRefs.current.get(meta.id);
+        if (edgeGrp) {
+          const targetEdgeOpacity = meta.active ? 1 : 0.35;
+          edgeGrp.setAttribute("opacity", (ep > 0 ? targetEdgeOpacity : 0).toFixed(3));
+        }
+
         const pathEl = pathRefs.current.get(meta.id);
         if (!pathEl) continue;
         const len = pathEl.getTotalLength();
         if (len <= 0) continue;
+
+        if (ep < 1) {
+          pathEl.style.strokeDasharray = `${len} ${len}`;
+          pathEl.style.strokeDashoffset = `${(len * (1 - easedEdge)).toFixed(1)}`;
+          if (ep >= 0.86) {
+            pathEl.setAttribute("marker-end", meta.markerId);
+          } else {
+            pathEl.removeAttribute("marker-end");
+          }
+        } else {
+          pathEl.style.strokeDasharray = meta.dash ?? "none";
+          pathEl.style.strokeDashoffset = "0";
+          pathEl.setAttribute("marker-end", meta.markerId);
+        }
+
+        const lblEl = edgeLabelRefs.current.get(meta.id);
+        if (lblEl) {
+          const lp = Math.max(0, Math.min(1, (ep - 0.65) / 0.35));
+          const targetLblOpacity = meta.active ? 1 : 0.35;
+          lblEl.setAttribute("opacity", (targetLblOpacity * easeOutCubic(lp)).toFixed(3));
+        }
+
+        const packetStart = timeline.edgePacketStartMs.get(meta.id) ?? 0;
+        const packetsReady = elapsed >= packetStart;
+        const pktGrp = packetGroupRefs.current.get(meta.id);
+        if (pktGrp) {
+          pktGrp.setAttribute("opacity", packetsReady ? "1" : "0");
+        }
+
+        if (!meta.active || !packetsReady) continue;
 
         const prevPhase = phaseRef.current.get(meta.id) ?? 0;
         const nextPhase = (prevPhase + dt * meta.speed) % 1;
@@ -719,41 +815,52 @@ export default function StepDiagram({
         for (let i = 0; i < meta.count; i++) {
           const jitter = ((i * 37) % 11) * 0.008;
           const t = (nextPhase + i / Math.max(meta.count, 1) + jitter) % 1;
-
           if (t >= 0.96) {
             impactUntilRef.current.set(meta.to, now + 180);
           }
 
-          if (meta.streaming) {
-            for (let trail = 0; trail < 3; trail++) {
-              const circleEl = packetRefs.current.get(`${meta.id}-p-${i}-t-${trail}`);
-              if (!circleEl) continue;
-              const tt = (t - trail * 0.025 + 1) % 1;
-              const pt = pathEl.getPointAtLength(tt * len);
-              circleEl.setAttribute("cx", pt.x.toFixed(1));
-              circleEl.setAttribute("cy", pt.y.toFixed(1));
-            }
-          } else {
-            const blockEl = packetRefs.current.get(`${meta.id}-b-${i}`);
-            if (!blockEl) continue;
+          const headEl = packetRefs.current.get(`${meta.id}-p-${i}`);
+          if (headEl) {
             const pt = pathEl.getPointAtLength(t * len);
-            blockEl.setAttribute(
-              "transform",
-              `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})`
+            if (meta.batch) {
+              headEl.setAttribute(
+                "transform",
+                `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}) scale(1, 0.57735) rotate(45)`
+              );
+            } else {
+              headEl.setAttribute("cx", pt.x.toFixed(1));
+              headEl.setAttribute("cy", pt.y.toFixed(1));
+            }
+          }
+
+          for (let tr = 1; tr <= 3; tr++) {
+            const trailEl = trailRefs.current.get(`${meta.id}-p-${i}-t-${tr}`);
+            if (!trailEl) continue;
+            const tTrail = Math.max(0, t - tr * 0.022);
+            const ptTrail = pathEl.getPointAtLength(tTrail * len);
+            trailEl.setAttribute("cx", ptTrail.x.toFixed(1));
+            trailEl.setAttribute("cy", ptTrail.y.toFixed(1));
+            trailEl.setAttribute(
+              "opacity",
+              t < tr * 0.022 ? "0" : String(0.62 - tr * 0.16)
             );
           }
         }
       }
 
-      // Apply brief 180ms lift/flash on receiving nodes
-      for (const [nodeId, nodeEl] of nodeRefs.current.entries()) {
+      // 3. Physical keycap depression (2.5px downward toward shadow) + top rim flash
+      for (const [nodeId, pressEl] of nodePressRefs.current.entries()) {
         const until = impactUntilRef.current.get(nodeId) ?? 0;
-        const node = nodeMap.get(nodeId);
-        if (!node) continue;
-        const cx = (node.x / 100) * VIEW_W;
-        const cy = (node.y / 100) * VIEW_H;
-        const lift = until > now ? -3 : 0;
-        nodeEl.setAttribute("transform", `translate(${cx}, ${cy + lift})`);
+        const remaining = until - now;
+        const isImpacted = remaining > 0;
+        const pressY = isImpacted ? (2.5 * Math.min(1, remaining / 120)).toFixed(2) : "0";
+        pressEl.setAttribute("transform", `translate(0, ${pressY})`);
+
+        const rimEl = rimRefs.current.get(nodeId);
+        if (rimEl) {
+          rimEl.setAttribute("stroke-width", isImpacted ? "2.4" : "1.2");
+          rimEl.setAttribute("stroke-opacity", isImpacted ? "1" : "0.75");
+        }
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -761,7 +868,7 @@ export default function StepDiagram({
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [activeEdgesMeta, nodeMap]);
+  }, [nodes, edgesMeta, timeline, hasAnyActiveNode]);
 
   return (
     <div
@@ -772,22 +879,26 @@ export default function StepDiagram({
           ? "clay-card relative w-full h-[300px] lg:h-full overflow-hidden select-none cursor-grab active:cursor-grabbing"
           : "clay-card relative w-full h-[clamp(260px,40vh,440px)] overflow-hidden select-none cursor-grab active:cursor-grabbing"
       }
-      style={{ background: "linear-gradient(145deg, #fbf9f5, #f4f0e8)" }}
+      style={{ background: "#f8f5ef" }}
       onWheel={(e) => {
         if (!e.ctrlKey && !e.metaKey) return;
         e.preventDefault();
-        setZoom((z) => Math.min(2, Math.max(0.65, Number((z - e.deltaY * 0.002).toFixed(2)))));
+        snapRevealToSettled();
+        setZoom((z) => Math.min(2.2, Math.max(0.5, Number((z - e.deltaY * 0.002).toFixed(2)))));
       }}
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest("button")) return;
+        snapRevealToSettled();
         dragRef.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
         setIsDragging(true);
       }}
       onPointerMove={(e) => {
         if (!dragRef.current) return;
+        const rect = svgRef.current?.getBoundingClientRect();
+        const scale = rect && rect.width > 0 ? VIEW_W / rect.width : 1;
         setPan({
-          x: dragRef.current.px + (e.clientX - dragRef.current.x),
-          y: dragRef.current.py + (e.clientY - dragRef.current.y),
+          x: dragRef.current.px + (e.clientX - dragRef.current.x) * scale,
+          y: dragRef.current.py + (e.clientY - dragRef.current.y) * scale,
         });
       }}
       onPointerUp={() => {
@@ -799,23 +910,48 @@ export default function StepDiagram({
         setIsDragging(false);
       }}
     >
-      {/* Bottom-left Explicit Packet Choreography Legend */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-30 hidden sm:flex items-center gap-3 rounded-full bg-white/90 border border-[#1e1b2e]/15 px-3 py-1 text-[10px] font-mono text-[#3b3355] shadow-[0_2px_0_rgba(30,27,46,0.12)]">
-        <span className="inline-flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full bg-[#7c3aed]" />
-          Request
+      <style>{`
+        @keyframes isoGlowPulse {
+          0%, 100% {
+            opacity: 0.45;
+            transform: scale(1);
+          }
+          50% {
+            opacity: 0.85;
+            transform: scale(1.045);
+          }
+        }
+        .iso-glow-pulse {
+          animation: isoGlowPulse 2.4s ease-in-out infinite;
+          transform-origin: center;
+        }
+        .iso-node-lift {
+          transition: transform 180ms ease-out;
+        }
+        .iso-node:hover .iso-node-lift {
+          transform: translateY(-4px);
+        }
+        .iso-node-shadow {
+          transition: opacity 180ms ease-out;
+        }
+        .iso-node:hover .iso-node-shadow {
+          opacity: 0.55;
+        }
+      `}</style>
+
+      {/* Bottom-left Packet Choreography Legend */}
+      <div className="pointer-events-none absolute bottom-3 left-3 z-30 hidden sm:flex items-center gap-3 rounded-full bg-[#fbf9f4]/90 border border-[#dad3c6] px-3 py-1 text-[10px] font-mono text-[#4a4263]">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-[#f59e0b] border border-[#1e1b2e]" />
+          request
         </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full bg-[#059669]" />
-          Fast / Hit
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-[#22c55e] border border-[#1e1b2e]" />
+          fast / hit
         </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full bg-[#d97706]" />
-          Bottleneck
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full bg-[#e11d48]" />
-          Error / Drop
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-[#f43f5e] border border-[#1e1b2e]" />
+          error / drop
         </span>
       </div>
 
@@ -823,8 +959,11 @@ export default function StepDiagram({
       <div className="absolute top-3 right-3 z-30 flex items-center gap-1.5">
         <button
           type="button"
-          onClick={fitViewport}
-          className="clay-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-mono font-bold text-[#3b3355] cursor-pointer"
+          onClick={() => {
+            snapRevealToSettled();
+            fitViewport();
+          }}
+          className="clay-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-mono font-bold text-[#1e1b2e] cursor-pointer"
           title="Fit diagram to viewport"
         >
           <LocateFixed className="w-3.5 h-3.5" />
@@ -832,391 +971,447 @@ export default function StepDiagram({
         </button>
         <button
           type="button"
-          onClick={() => setIsFullscreen((f) => !f)}
-          className="clay-btn p-2 text-[#3b3355] cursor-pointer"
+          onClick={() => {
+            snapRevealToSettled();
+            setIsFullscreen((f) => !f);
+          }}
+          className="clay-btn p-2 text-[#1e1b2e] cursor-pointer"
           title={isFullscreen ? "Exit fullscreen" : "Expand diagram fullscreen"}
         >
           {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
         </button>
       </div>
 
-      {/* Unified 2.5D Isometric SVG Scene */}
+      {/* Unified 30° 2.5D Isometric SVG Scene */}
       <svg
+        ref={svgRef}
         viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
         preserveAspectRatio="xMidYMid meet"
         className="w-full h-full"
-        style={{
-          transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-          transition: isDragging ? "none" : "transform 180ms ease-out",
-        }}
       >
         <defs>
-          {/* 5. Faint 30-degree isometric drafting grid */}
-          <pattern id="iso-draft-grid" width="48" height="28" patternUnits="userSpaceOnUse">
+          <pattern id="iso-draft-grid" width="48" height="27.71" patternUnits="userSpaceOnUse">
             <path
-              d="M 24 0 L 48 14 L 24 28 L 0 14 Z"
+              d="M 24 0 L 48 13.855 L 24 27.71 L 0 13.855 Z"
               fill="none"
-              stroke="rgba(30,27,46,0.06)"
+              stroke="rgba(30,27,46,0.055)"
               strokeWidth="0.9"
             />
-            <circle cx="24" cy="14" r="0.9" fill="rgba(30,27,46,0.12)" />
           </pattern>
 
           <marker id="iso-arrow-idle" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#b5ad9e" />
+            <path d="M 0 2 L 8.5 5 L 0 8 z" fill="#b8b0c4" />
           </marker>
           <marker id="iso-arrow-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill={INK} />
+            <path d="M 0 2 L 8.5 5 L 0 8 z" fill={INK} />
           </marker>
           <marker id="iso-arrow-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#b45309" />
+            <path d="M 0 2 L 8.5 5 L 0 8 z" fill="#b45309" />
           </marker>
           <marker id="iso-arrow-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#be123c" />
+            <path d="M 0 2 L 8.5 5 L 0 8 z" fill="#be123c" />
           </marker>
         </defs>
 
         <rect width={VIEW_W} height={VIEW_H} fill="url(#iso-draft-grid)" />
 
-        <g ref={sceneGroupRef}>
-          {/* 2. Isometric-Snapped Links + Packet Trails */}
-          {edges.map((edge) => {
-            const fromNode = nodeMap.get(edge.from);
-            const toNode = nodeMap.get(edge.to);
-            if (!fromNode || !toNode) return null;
+        {/* SVG-space Camera Transform (exact 1:1 with getBBox) */}
+        <g
+          transform={`translate(${VIEW_W / 2 + pan.x}, ${VIEW_H / 2 + pan.y}) scale(${zoom}) translate(${-VIEW_W / 2}, ${-VIEW_H / 2})`}
+          style={{
+            transition: isDragging ? "none" : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+          }}
+        >
+          <g ref={sceneGroupRef}>
+            {/* Stage 2: Crisp Single-Stroke Connectors + Post-Reveal Packet Trails */}
+            {edges.map((edge) => {
+              const fromP = projectedMap.get(edge.from);
+              const toP = projectedMap.get(edge.to);
+              if (!fromP || !toP) return null;
 
-            const x1 = (fromNode.x / 100) * VIEW_W;
-            const y1 = (fromNode.y / 100) * VIEW_H;
-            const x2 = (toNode.x / 100) * VIEW_W;
-            const y2 = (toNode.y / 100) * VIEW_H;
+              const { d } = buildIsoTracePath(fromP.sx, fromP.sy, toP.sx, toP.sy);
+              const style = getEdgeStyle(edge);
+              const packetCount = edge.active ? edge.packets ?? 3 : 0;
+              const batch = isBatchEdge(edge, toP.node);
 
-            const { d } = buildIsoTracePath(x1, y1, x2, y2);
-            const style = getEdgeStyle(edge);
-            const markerId = !edge.active
-              ? "url(#iso-arrow-idle)"
-              : edge.variant === "bottleneck"
-              ? "url(#iso-arrow-warn)"
-              : edge.variant === "error"
-              ? "url(#iso-arrow-err)"
-              : "url(#iso-arrow-ink)";
-
-            const packetCount = edge.active ? edge.packets ?? 3 : 0;
-
-            return (
-              <g
-                key={edge.id}
-                style={{
-                  opacity: edge.active ? 1 : 0.32,
-                  transition: "opacity 280ms ease",
-                }}
-              >
-                <path
+              return (
+                <g
+                  key={edge.id}
                   ref={(el) => {
-                    if (el) pathRefs.current.set(edge.id, el);
-                    else pathRefs.current.delete(edge.id);
+                    if (el) edgeGroupRefs.current.set(edge.id, el);
+                    else edgeGroupRefs.current.delete(edge.id);
                   }}
-                  d={d}
-                  fill="none"
-                  stroke={style.stroke}
-                  strokeWidth={style.width}
-                  strokeDasharray={style.dash}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  markerEnd={markerId}
-                  style={{ transition: "stroke 280ms ease, stroke-width 280ms ease" }}
-                />
+                  opacity={0}
+                >
+                  <path
+                    ref={(el) => {
+                      if (el) pathRefs.current.set(edge.id, el);
+                      else pathRefs.current.delete(edge.id);
+                    }}
+                    d={d}
+                    fill="none"
+                    stroke={style.stroke}
+                    strokeWidth={style.width}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
 
-                {Array.from({ length: packetCount }).map((_, idx) =>
-                  isStreamingEdge(edge) ? (
-                    [0, 1, 2].map((trail) => {
-                      const pKey = `${edge.id}-p-${idx}-t-${trail}`;
-                      const radius = trail === 0 ? 5.2 : trail === 1 ? 3.5 : 2.2;
-                      const opacity = trail === 0 ? 1 : trail === 1 ? 0.5 : 0.22;
+                  <g
+                    ref={(el) => {
+                      if (el) packetGroupRefs.current.set(edge.id, el);
+                      else packetGroupRefs.current.delete(edge.id);
+                    }}
+                    opacity={0}
+                    className="pointer-events-none"
+                  >
+                    {Array.from({ length: packetCount }).map((_, idx) => {
+                      const pKey = `${edge.id}-p-${idx}`;
                       return (
-                        <circle
-                          key={pKey}
-                          ref={(el) => {
-                            if (el) packetRefs.current.set(pKey, el);
-                            else packetRefs.current.delete(pKey);
-                          }}
-                          cx={x1}
-                          cy={y1}
-                          r={radius}
-                          fill={style.packetColor}
-                          stroke={trail === 0 ? INK : "none"}
-                          strokeWidth={trail === 0 ? "1.4" : "0"}
-                          opacity={opacity}
-                        />
+                        <g key={pKey}>
+                          {[3, 2, 1].map((tr) => {
+                            const tKey = `${pKey}-t-${tr}`;
+                            return (
+                              <circle
+                                key={tKey}
+                                ref={(el) => {
+                                  if (el) trailRefs.current.set(tKey, el);
+                                  else trailRefs.current.delete(tKey);
+                                }}
+                                cx={fromP.sx}
+                                cy={fromP.sy}
+                                r={4.2 - tr * 0.9}
+                                fill={style.dotColor}
+                                opacity={0}
+                              />
+                            );
+                          })}
+
+                          {batch ? (
+                            <rect
+                              ref={(el) => {
+                                if (el) packetRefs.current.set(pKey, el);
+                                else packetRefs.current.delete(pKey);
+                              }}
+                              x={-4.5}
+                              y={-4.5}
+                              width={9}
+                              height={9}
+                              rx={2}
+                              fill={style.dotColor}
+                              stroke={INK}
+                              strokeWidth="1.2"
+                            />
+                          ) : (
+                            <circle
+                              ref={(el) => {
+                                if (el) packetRefs.current.set(pKey, el);
+                                else packetRefs.current.delete(pKey);
+                              }}
+                              cx={fromP.sx}
+                              cy={fromP.sy}
+                              r={4.6}
+                              fill={style.dotColor}
+                              stroke={INK}
+                              strokeWidth="1.3"
+                            />
+                          )}
+                        </g>
                       );
-                    })
-                  ) : (
+                    })}
+                  </g>
+                </g>
+              );
+            })}
+
+            {/* Stage 1 & 3: Unified 2.5D Extruded Slabs with Sequential Drop-In */}
+            {sortedProjected.map(({ node, sx, sy }) => {
+              const palette = getTilePalette(node.status, node.kind);
+              const size = getTileSize(node.kind);
+              const isActive = Boolean(node.status && node.status !== "idle");
+              const gradId = `tile-top-${node.id}`;
+              const labelText =
+                node.label.length > 18 ? `${node.label.slice(0, 17)}…` : node.label;
+              const subLines = node.sublabel ? wrapSublabel(node.sublabel, 16) : [];
+              const topVertexY = (size.h / 2) * Math.SQRT2 * ISO_SLOPE;
+              const pillY = -(topVertexY + 25);
+
+              return (
+                <g
+                  key={node.id}
+                  transform={`translate(${sx}, ${sy})`}
+                  onClick={() => {
+                    snapRevealToSettled();
+                    if (onNodeClick) {
+                      onNodeClick(node.id);
+                      return;
+                    }
+                    setSelection((prev) =>
+                      prev?.key === stepKey && prev.id === node.id
+                        ? null
+                        : { key: stepKey, id: node.id }
+                    );
+                  }}
+                  className="iso-node cursor-pointer"
+                >
+                  <defs>
+                    <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor={palette.top} />
+                      <stop offset="100%" stopColor={palette.topShade} />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Ambient floor pulse ring for active nodes */}
+                  {isActive && (
                     <g
-                      key={`${edge.id}-b-${idx}`}
                       ref={(el) => {
-                        const bKey = `${edge.id}-b-${idx}`;
-                        if (el) packetRefs.current.set(bKey, el);
-                        else packetRefs.current.delete(bKey);
+                        if (el) nodeGlowRefs.current.set(node.id, el);
+                        else nodeGlowRefs.current.delete(node.id);
                       }}
-                      transform={`translate(${x1}, ${y1})`}
+                      opacity={0}
                     >
-                      {/* Tiny isometric mini-block representing Parquet / micro-batch */}
-                      <polygon
-                        points="0,-6 6,-3 0,0 -6,-3"
-                        fill="#ffffff"
-                        stroke={INK}
-                        strokeWidth="1.1"
-                        strokeLinejoin="round"
-                      />
-                      <polygon
-                        points="-6,-3 0,0 0,5 -6,2"
-                        fill={style.packetColor}
-                        stroke={INK}
-                        strokeWidth="1.1"
-                        strokeLinejoin="round"
-                      />
-                      <polygon
-                        points="0,0 6,-3 6,2 0,5"
-                        fill={style.stroke}
-                        stroke={INK}
-                        strokeWidth="1.1"
-                        strokeLinejoin="round"
+                      <g transform={`translate(0, ${size.depth + 4}) scale(1, 0.57735) rotate(45)`}>
+                        <rect
+                          x={-size.w / 2 - 7}
+                          y={-size.h / 2 - 7}
+                          width={size.w + 14}
+                          height={size.h + 14}
+                          rx={20}
+                          fill="none"
+                          stroke={palette.glow}
+                          strokeWidth="5"
+                          className="iso-glow-pulse"
+                        />
+                      </g>
+                    </g>
+                  )}
+
+                  {/* Ground contact shadow: fades & expands as tile lands */}
+                  <g
+                    ref={(el) => {
+                      if (el) nodeShadowRefs.current.set(node.id, el);
+                      else nodeShadowRefs.current.delete(node.id);
+                    }}
+                    opacity={0}
+                  >
+                    <g
+                      className="iso-node-shadow"
+                      transform={`translate(2, ${size.depth + 8}) scale(1, 0.57735) rotate(45)`}
+                    >
+                      <rect
+                        x={-size.w / 2}
+                        y={-size.h / 2}
+                        width={size.w}
+                        height={size.h}
+                        rx={16}
+                        fill="rgba(30,27,46,0.11)"
                       />
                     </g>
-                  )
-                )}
-              </g>
-            );
-          })}
+                  </g>
 
-          {/* 5. Back-to-Front Painter's Sorted Nodes */}
-          {sortedNodes.map((node, idx) => {
-            const cx = (node.x / 100) * VIEW_W;
-            const cy = (node.y / 100) * VIEW_H;
-            const palette = getPalette(node.status, node.kind);
-            const pct = parsePct(node.badge);
-            const isDimmed = hasAnyActiveNode && (!node.status || node.status === "idle");
+                  {/* Sequential Drop-In Layer (-14px -> 0) */}
+                  <g
+                    ref={(el) => {
+                      if (el) nodeDropRefs.current.set(node.id, el);
+                      else nodeDropRefs.current.delete(node.id);
+                    }}
+                    opacity={0}
+                  >
+                    {/* Hover Lift Layer (smooth -4px lift on hover) */}
+                    <g className="iso-node-lift">
+                      {/* Physical Keycap Impact Layer (+2.5px press down on packet arrival) */}
+                      <g
+                        ref={(el) => {
+                          if (el) nodePressRefs.current.set(node.id, el);
+                          else nodePressRefs.current.delete(node.id);
+                        }}
+                      >
+                        {Array.from({ length: size.depth }).map((_, dIdx) => {
+                          const dy = size.depth - dIdx;
+                          const isBottom = dIdx === 0;
+                          return (
+                            <g
+                              key={dIdx}
+                              transform={`translate(0, ${dy}) scale(1, 0.57735) rotate(45)`}
+                            >
+                              <rect
+                                x={-size.w / 2}
+                                y={-size.h / 2}
+                                width={size.w}
+                                height={size.h}
+                                rx={16}
+                                fill={palette.side}
+                                stroke={isBottom ? INK : "none"}
+                                strokeWidth={isBottom ? "1.6" : "0"}
+                                style={{ transition: "fill 280ms ease" }}
+                              />
+                            </g>
+                          );
+                        })}
 
-            return (
-              <g
-                key={node.id}
-                ref={(el) => {
-                  if (el) nodeRefs.current.set(node.id, el);
-                  else nodeRefs.current.delete(node.id);
-                }}
-                transform={`translate(${cx}, ${cy})`}
-                style={{
-                  opacity: isDimmed ? 0.36 : 1,
-                  transition: "transform 180ms ease-out, opacity 280ms ease",
-                }}
-                onClick={() => {
-                  if (onNodeClick) {
-                    onNodeClick(node.id);
-                    return;
-                  }
-                  setSelection((prev) =>
-                    prev?.key === stepKey && prev.id === node.id
-                      ? null
-                      : { key: stepKey, id: node.id }
-                  );
-                }}
-                className="cursor-pointer"
-              >
-                {selectedNodeId === node.id && (
-                  <circle
-                    cx="0"
-                    cy="2"
-                    r="50"
-                    fill="none"
-                    stroke="#7c3aed"
-                    strokeWidth="2"
-                    strokeDasharray="6 4"
-                  />
-                )}
+                        {/* Top cushioned face + inner rim */}
+                        <g transform="scale(1, 0.57735) rotate(45)">
+                          <rect
+                            x={-size.w / 2}
+                            y={-size.h / 2}
+                            width={size.w}
+                            height={size.h}
+                            rx={16}
+                            fill={`url(#${gradId})`}
+                            stroke={selectedNodeId === node.id ? "#7c3aed" : INK}
+                            strokeWidth={selectedNodeId === node.id ? "2.4" : "1.6"}
+                            style={{ transition: "fill 280ms ease, stroke 200ms ease" }}
+                          />
+                          <rect
+                            ref={(el) => {
+                              if (el) rimRefs.current.set(node.id, el);
+                              else rimRefs.current.delete(node.id);
+                            }}
+                            x={-size.w / 2 + 2.5}
+                            y={-size.h / 2 + 2.5}
+                            width={size.w - 5}
+                            height={size.h - 5}
+                            rx={14}
+                            fill="none"
+                            stroke={palette.rim}
+                            strokeWidth="1.2"
+                            strokeOpacity="0.75"
+                          />
+                        </g>
 
-                {/* 4. Neo-Brutalist Status Pill (1px --ink border, 2px hard bottom shadow) */}
-                {node.badge && (
-                  <g transform="translate(0, -56)">
+                        {/* Crisp Upright 0° Icon + Title + Subtitle */}
+                        <g className="pointer-events-none">
+                          <g transform="translate(0, -25) scale(0.92)">
+                            <TileGlyph kind={node.kind} color={INK} />
+                          </g>
+                          <text
+                            x="0"
+                            y="-3"
+                            textAnchor="middle"
+                            fontSize="13.5"
+                            fontWeight="700"
+                            fontFamily="system-ui, -apple-system, sans-serif"
+                            fill={INK}
+                          >
+                            {labelText}
+                          </text>
+                          {subLines.map((line, li) => (
+                            <text
+                              key={li}
+                              x="0"
+                              y={11 + li * 10.5}
+                              textAnchor="middle"
+                              fontSize="9"
+                              fontWeight="500"
+                              fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                              fill={INK}
+                              opacity="0.78"
+                            >
+                              {line}
+                            </text>
+                          ))}
+                        </g>
+
+                        {/* Floating pill: pops in 100ms after tile lands */}
+                        {node.badge && (() => {
+                          const pw = Math.max(72, node.badge.length * 6.5 + 22);
+                          return (
+                            <g transform={`translate(0, ${pillY.toFixed(1)})`}>
+                              <g
+                                ref={(el) => {
+                                  if (el) nodePillRefs.current.set(node.id, el);
+                                  else nodePillRefs.current.delete(node.id);
+                                }}
+                                opacity={0}
+                                className="pointer-events-none"
+                              >
+                                <rect
+                                  x={-pw / 2}
+                                  y="-9"
+                                  width={pw}
+                                  height="22"
+                                  rx="11"
+                                  fill={INK}
+                                />
+                                <rect
+                                  x={-pw / 2}
+                                  y="-11"
+                                  width={pw}
+                                  height="22"
+                                  rx="11"
+                                  fill={palette.pillBg}
+                                  stroke={INK}
+                                  strokeWidth="1.25"
+                                />
+                                <text
+                                  x="0"
+                                  y="3"
+                                  textAnchor="middle"
+                                  fontSize="10"
+                                  fontWeight="700"
+                                  fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                                  fill={palette.pillText}
+                                >
+                                  {node.badge}
+                                </text>
+                              </g>
+                            </g>
+                          );
+                        })()}
+                      </g>
+                    </g>
+                  </g>
+                </g>
+              );
+            })}
+
+            {/* Minimal Edge Labels */}
+            {edges.map((edge) => {
+              if (!edge.label) return null;
+              const fromP = projectedMap.get(edge.from);
+              const toP = projectedMap.get(edge.to);
+              if (!fromP || !toP) return null;
+
+              const { mx, my } = buildIsoTracePath(fromP.sx, fromP.sy, toP.sx, toP.sy);
+              const w = Math.max(66, edge.label.length * 6.6 + 16);
+
+              return (
+                <g
+                  key={`lbl-${edge.id}`}
+                  transform={`translate(${mx}, ${my - 13})`}
+                >
+                  <g
+                    ref={(el) => {
+                      if (el) edgeLabelRefs.current.set(edge.id, el);
+                      else edgeLabelRefs.current.delete(edge.id);
+                    }}
+                    opacity={0}
+                  >
                     <rect
-                      x="-54"
+                      x={-w / 2}
                       y="-10"
-                      width="108"
-                      height="21"
-                      rx="6"
-                      fill={INK}
-                    />
-                    <rect
-                      x="-54"
-                      y="-12"
-                      width="108"
-                      height="21"
-                      rx="6"
-                      fill={palette.pillBg}
-                      stroke={INK}
+                      width={w}
+                      height="19"
+                      rx="9.5"
+                      fill="#fbf9f4"
+                      stroke={edge.active ? INK : "#b8b0c4"}
                       strokeWidth="1.1"
                     />
-                    {pct !== null ? (
-                      <g transform="translate(-45, -5.5)">
-                        <rect x="0" y="0" width="36" height="8" rx="3" fill="#e5e7eb" stroke={INK} strokeWidth="0.9" />
-                        <rect
-                          x="0.5"
-                          y="0.5"
-                          width={Math.max(4, (35 * pct) / 100)}
-                          height="7"
-                          rx="2.5"
-                          fill={pct > 85 ? "#e11d48" : pct > 65 ? "#d97706" : "#059669"}
-                        />
-                        <text
-                          x="42"
-                          y="7.5"
-                          fontSize="9.5"
-                          fontWeight="700"
-                          fontFamily="monospace"
-                          fill={palette.pillText}
-                        >
-                          {node.badge}
-                        </text>
-                      </g>
-                    ) : (
-                      <text
-                        x="0"
-                        y="2"
-                        textAnchor="middle"
-                        fontSize="10"
-                        fontWeight="700"
-                        fontFamily="monospace"
-                        fill={palette.pillText}
-                      >
-                        {node.badge}
-                      </text>
-                    )}
+                    <text
+                      x="0"
+                      y="3"
+                      textAnchor="middle"
+                      fontSize="9.5"
+                      fontWeight="700"
+                      fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                      fill={edge.active ? INK : "#6a608a"}
+                    >
+                      {edge.label}
+                    </text>
                   </g>
-                )}
-
-                <IsometricNodeArt
-                  kind={node.kind}
-                  palette={palette}
-                  uid={`${node.id}-${idx}`}
-                />
-
-                {/* Neo-Brutalist Bottom Node Label Pill */}
-                <g transform="translate(0, 44)">
-                  <rect
-                    x="-70"
-                    y="-10"
-                    width="140"
-                    height="22"
-                    rx="7"
-                    fill={INK}
-                  />
-                  <rect
-                    x="-70"
-                    y="-12"
-                    width="140"
-                    height="22"
-                    rx="7"
-                    fill="#fffdf8"
-                    stroke={INK}
-                    strokeWidth="1.2"
-                  />
-                  <text
-                    x="0"
-                    y="2.5"
-                    textAnchor="middle"
-                    fontSize="11"
-                    fontWeight="700"
-                    fontFamily="monospace"
-                    fill={INK}
-                  >
-                    {node.label.length > 19 ? `${node.label.slice(0, 18)}…` : node.label}
-                  </text>
                 </g>
-
-                {node.sublabel && (
-                  <text
-                    x="0"
-                    y="69"
-                    textAnchor="middle"
-                    fontSize="10"
-                    fontWeight="600"
-                    fontFamily="monospace"
-                    fill="#57534e"
-                  >
-                    {node.sublabel}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-
-          {/* Edge Pill Labels */}
-          {edges.map((edge) => {
-            if (!edge.label) return null;
-            const fromNode = nodeMap.get(edge.from);
-            const toNode = nodeMap.get(edge.to);
-            if (!fromNode || !toNode) return null;
-
-            const x1 = (fromNode.x / 100) * VIEW_W;
-            const y1 = (fromNode.y / 100) * VIEW_H;
-            const x2 = (toNode.x / 100) * VIEW_W;
-            const y2 = (toNode.y / 100) * VIEW_H;
-            const { mx, my } = buildIsoTracePath(x1, y1, x2, y2);
-
-            const bg = !edge.active
-              ? "#fffdf8"
-              : edge.variant === "fast"
-              ? "#dcfce7"
-              : edge.variant === "bottleneck"
-              ? "#fef3c7"
-              : edge.variant === "error"
-              ? "#ffe4e6"
-              : "#fffdf8";
-
-            const fg = !edge.active
-              ? "#71717a"
-              : edge.variant === "fast"
-              ? "#065f46"
-              : edge.variant === "bottleneck"
-              ? "#92400e"
-              : edge.variant === "error"
-              ? "#9f1239"
-              : INK;
-
-            const w = Math.max(74, edge.label.length * 7 + 16);
-
-            return (
-              <g
-                key={`lbl-${edge.id}`}
-                transform={`translate(${mx}, ${my - 14})`}
-                style={{
-                  opacity: edge.active ? 1 : 0.35,
-                  transition: "opacity 280ms ease",
-                }}
-              >
-                <rect x={-w / 2} y="-9" width={w} height="20" rx="6" fill={INK} />
-                <rect
-                  x={-w / 2}
-                  y="-11"
-                  width={w}
-                  height="20"
-                  rx="6"
-                  fill={bg}
-                  stroke={edge.active ? INK : "#a1a1aa"}
-                  strokeWidth="1.1"
-                />
-                <text
-                  x="0"
-                  y="2.5"
-                  textAnchor="middle"
-                  fontSize="10"
-                  fontWeight="700"
-                  fontFamily="monospace"
-                  fill={fg}
-                >
-                  {edge.label}
-                </text>
-              </g>
-            );
-          })}
+              );
+            })}
+          </g>
         </g>
       </svg>
 
@@ -1228,7 +1423,7 @@ export default function StepDiagram({
               <div className="text-[10px] font-mono uppercase tracking-wider text-[#5b21b6] font-bold">
                 {selectedNode.kind} · {selectedNode.status ?? "idle"}
               </div>
-              <div className="font-bold text-sm text-[#241e38] mt-0.5">
+              <div className="font-bold text-sm text-[#1e1b2e] mt-0.5">
                 {selectedNode.label}
               </div>
             </div>

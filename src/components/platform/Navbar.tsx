@@ -52,7 +52,7 @@ export default function PlatformNavbar() {
                 DataScale
               </div>
               <div className="text-[10px] font-mono text-[#6a608a] mt-0.5 leading-none">
-                Visual Data Engineering
+                Data Engineering
               </div>
             </div>
           </Link>
@@ -65,11 +65,10 @@ export default function PlatformNavbar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`px-4 py-1.5 text-xs font-bold transition-all ${
-                    active
+                  className={`px-4 py-1.5 text-xs font-bold transition-all ${active
                       ? "clay-btn-mint"
                       : "rounded-lg text-[#595075] hover:text-[#241e38] hover:bg-white/60"
-                  }`}
+                    }`}
                 >
                   {item.label}
                 </Link>
@@ -130,11 +129,10 @@ export default function PlatformNavbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap ${
-                  active
+                className={`px-3 py-1 rounded-xl text-xs font-bold whitespace-nowrap ${active
                     ? "clay-btn-mint"
                     : "text-[#595075] hover:bg-white/50"
-                }`}
+                  }`}
               >
                 {item.label}
               </Link>
