@@ -8,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { LocateFixed, Maximize2, Minimize2, X } from "lucide-react";
+import { LocateFixed, Maximize2, Minimize2, RotateCcw, X } from "lucide-react";
 import type { DiagramEdge, DiagramNode, NodeKind, NodeStatus } from "@/types/curriculum";
 
 interface StepDiagramProps {
@@ -200,7 +200,7 @@ function getEdgeStyle(edge: DiagramEdge) {
       width: 1.6,
       dash: "5 5",
       speed: 0,
-      dotColor: "#7c3aed",
+      dotColor: "#8b5cf6",
     };
   }
   switch (edge.variant) {
@@ -270,7 +270,6 @@ function computeRevealTimeline(nodes: DiagramNode[], edges: DiagramEdge[]) {
     outEdges.get(e.from)!.push(e);
   }
 
-  // Sort outgoing edges by target y then x for rhythmic top-to-bottom fan-out
   for (const list of outEdges.values()) {
     list.sort((a, b) => {
       const na = nodeById.get(a.to)!;
@@ -279,7 +278,6 @@ function computeRevealTimeline(nodes: DiagramNode[], edges: DiagramEdge[]) {
     });
   }
 
-  // Root nodes (no incoming edges), breaking ties left-to-right
   let roots = nodes
     .filter((n) => (inDegree.get(n.id) ?? 0) === 0)
     .sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y));
@@ -295,10 +293,8 @@ function computeRevealTimeline(nodes: DiagramNode[], edges: DiagramEdge[]) {
     queue.push(r.id);
   });
 
-  // Topological BFS propagation
   const visited = new Set<string>();
   while (queue.length > 0) {
-    // Always process earliest scheduled node next
     queue.sort((a, b) => (nodeRevealMs.get(a) ?? 0) - (nodeRevealMs.get(b) ?? 0));
     const u = queue.shift()!;
     if (visited.has(u)) continue;
@@ -325,7 +321,6 @@ function computeRevealTimeline(nodes: DiagramNode[], edges: DiagramEdge[]) {
     });
   }
 
-  // Any disconnected nodes enter cleanly after the main flow
   const maxReached = Math.max(0, ...Array.from(nodeRevealMs.values()));
   const unreached = nodes
     .filter((n) => !nodeRevealMs.has(n.id))
@@ -334,7 +329,6 @@ function computeRevealTimeline(nodes: DiagramNode[], edges: DiagramEdge[]) {
     nodeRevealMs.set(n.id, maxReached + (idx + 1) * SIBLING_STAGGER_MS);
   });
 
-  // Ensure every edge has a reveal time
   for (const e of edges) {
     if (!edgeRevealMs.has(e.id)) {
       const tFrom = nodeRevealMs.get(e.from) ?? 0;
@@ -342,7 +336,6 @@ function computeRevealTimeline(nodes: DiagramNode[], edges: DiagramEdge[]) {
     }
   }
 
-  // Cap total cascade duration around ~1.8s so large graphs stay snappy
   let rawEnd = 0;
   for (const t of nodeRevealMs.values()) {
     rawEnd = Math.max(rawEnd, t + DROP_MS + 100);
@@ -361,12 +354,10 @@ function computeRevealTimeline(nodes: DiagramNode[], edges: DiagramEdge[]) {
     }
   }
 
-  // Pill pops in ~100ms after its tile settles
   for (const [id, t] of nodeRevealMs.entries()) {
     pillRevealMs.set(id, t + DROP_MS * scale + 100 * scale);
   }
 
-  // Continuous packet looping starts only after source, edge, and target finish revealing
   for (const e of edges) {
     const tFromDone = (nodeRevealMs.get(e.from) ?? 0) + DROP_MS * scale;
     const tEdgeDone = (edgeRevealMs.get(e.id) ?? 0) + EDGE_DRAW_MS * scale;
@@ -377,10 +368,6 @@ function computeRevealTimeline(nodes: DiagramNode[], edges: DiagramEdge[]) {
   return { nodeRevealMs, edgeRevealMs, pillRevealMs, edgePacketStartMs };
 }
 
-/**
- * Map (x, y) [0..100] onto a horizontal left-to-right isometric progression
- * with generous vertical separation between stacked branches.
- */
 function projectIsoPoint(xPct: number, yPct: number) {
   const dx = (xPct - 50) / 17.5;
   const dy = (yPct - 50) / 15.2;
@@ -394,17 +381,27 @@ function projectIsoPoint(xPct: number, yPct: number) {
 
 /**
  * Clean isometric trunk-and-branch routing with Q-rounded bends,
- * entering straight into the target's left-facing edge without end-hooks.
+ * ±8px bidirectional parallel offset, and ~3px clearance outside tile borders.
  */
-function buildIsoTracePath(x1: number, y1: number, x2: number, y2: number) {
+function buildIsoTracePath(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  fromW: number,
+  toW: number,
+  parallelOffset = 0
+) {
   const dx = x2 - x1;
   const dy = y2 - y1;
+  const fromHalfW = (fromW / 2) * Math.SQRT2;
+  const toHalfW = (toW / 2) * Math.SQRT2;
 
   if (dx > 60) {
-    const sx = x1 + 82;
-    const sy = y1;
-    const ex = x2 - 86;
-    const ey = y2;
+    const sx = x1 + fromHalfW + 3;
+    const sy = y1 + parallelOffset;
+    const ex = x2 - toHalfW - 4;
+    const ey = y2 + parallelOffset;
     const spanX = ex - sx;
     const spanY = ey - sy;
 
@@ -454,13 +451,20 @@ function buildIsoTracePath(x1: number, y1: number, x2: number, y2: number) {
     };
   }
 
+  // Vertical or reverse-direction path with perpendicular offset and 3px tile clearance
   const dist = Math.hypot(dx, dy) || 1;
   const ux = dx / dist;
   const uy = dy / dist;
-  const sx = x1 + ux * Math.min(68, dist * 0.32);
-  const sy = y1 + uy * Math.min(54, dist * 0.32);
-  const ex = x2 - ux * Math.min(72, dist * 0.32);
-  const ey = y2 - uy * Math.min(58, dist * 0.32);
+  const nx = -uy;
+  const ny = ux;
+
+  const trimStart = Math.min(fromHalfW * 0.85 + 3, dist * 0.32);
+  const trimEnd = Math.min(toHalfW * 0.85 + 4, dist * 0.32);
+
+  const sx = x1 + ux * trimStart + nx * parallelOffset;
+  const sy = y1 + uy * trimStart + ny * parallelOffset;
+  const ex = x2 - ux * trimEnd + nx * parallelOffset;
+  const ey = y2 - uy * trimEnd + ny * parallelOffset;
 
   return {
     d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`,
@@ -568,6 +572,7 @@ export default function StepDiagram({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [replayNonce, setReplayNonce] = useState(0);
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const [selection, setSelection] = useState<{ key: string; id: string } | null>(null);
   const selectedNodeId = selection?.key === stepKey ? selection.id : null;
@@ -591,9 +596,18 @@ export default function StepDiagram({
   const nodePillRefs = useRef<Map<string, SVGGElement>>(new Map());
   const rimRefs = useRef<Map<string, SVGRectElement>>(new Map());
 
-  // Timeline state refs
+  // Diff-based transition & timeline refs
+  const prevStepKeyRef = useRef<string | null>(null);
+  const prevNodeIdsRef = useRef<Set<string>>(new Set());
+  const prevEdgeIdsRef = useRef<Set<string>>(new Set());
+  const prevBadgesRef = useRef<Map<string, string | undefined>>(new Map());
+  const existingNodesRef = useRef<Set<string>>(new Set());
+  const existingEdgesRef = useRef<Set<string>>(new Set());
+  const existingPillsRef = useRef<Set<string>>(new Set());
+
   const revealStartRef = useRef<number>(0);
   const snappedRef = useRef<boolean>(false);
+  const reducedMotionRef = useRef<boolean>(false);
   const phaseRef = useRef<Map<string, number>>(new Map());
   const impactUntilRef = useRef<Map<string, number>>(new Map());
 
@@ -604,11 +618,11 @@ export default function StepDiagram({
   const projectedMap = useMemo(() => {
     const map = new Map<
       string,
-      { node: DiagramNode; sx: number; sy: number; depth: number }
+      { node: DiagramNode; sx: number; sy: number; depth: number; size: { w: number; h: number; depth: number } }
     >();
     for (const n of nodes) {
       const { sx, sy, depth } = projectIsoPoint(n.x, n.y);
-      map.set(n.id, { node: n, sx, sy, depth });
+      map.set(n.id, { node: n, sx, sy, depth, size: getTileSize(n.kind) });
     }
     return map;
   }, [nodes]);
@@ -617,6 +631,33 @@ export default function StepDiagram({
     () => Array.from(projectedMap.values()).sort((a, b) => a.depth - b.depth),
     [projectedMap]
   );
+
+  // Bidirectional edge offset (±8px parallel separation when opposite edges share a node pair)
+  const edgeOffsetMap = useMemo(() => {
+    const offsets = new Map<string, number>();
+    const pairMap = new Map<string, DiagramEdge[]>();
+    for (const e of edges) {
+      const key = e.from < e.to ? `${e.from}::${e.to}` : `${e.to}::${e.from}`;
+      const list = pairMap.get(key) ?? [];
+      list.push(e);
+      pairMap.set(key, list);
+    }
+    for (const list of pairMap.values()) {
+      if (list.length < 2) continue;
+      const hasForward = list.some((e) => e.from < e.to);
+      const hasBackward = list.some((e) => e.from > e.to);
+      if (hasForward && hasBackward) {
+        for (const e of list) {
+          offsets.set(e.id, e.from < e.to ? -8 : 8);
+        }
+      } else {
+        list.forEach((e, idx) => {
+          offsets.set(e.id, (idx - (list.length - 1) / 2) * 14);
+        });
+      }
+    }
+    return offsets;
+  }, [edges]);
 
   const timeline = useMemo(
     () => computeRevealTimeline(nodes, edges),
@@ -628,6 +669,7 @@ export default function StepDiagram({
     : null;
   const hasAnyActiveNode = nodes.some((n) => n.status && n.status !== "idle");
 
+  // Tight viewport framing around settled bounding box (~40px padding)
   const fitViewport = useCallback(() => {
     const grp = sceneGroupRef.current;
     if (!grp) {
@@ -642,10 +684,11 @@ export default function StepDiagram({
         setPan({ x: 0, y: 0 });
         return;
       }
-      const pad = 1.15;
-      const scaleX = VIEW_W / (bbox.width * pad);
-      const scaleY = VIEW_H / (bbox.height * pad);
-      const nextZoom = Math.min(1.25, Math.max(0.55, Math.min(scaleX, scaleY)));
+      const paddedW = bbox.width + 80;
+      const paddedH = bbox.height + 80;
+      const scaleX = VIEW_W / paddedW;
+      const scaleY = VIEW_H / paddedH;
+      const nextZoom = Math.min(1.65, Math.max(0.55, Math.min(scaleX, scaleY)));
       const cx = bbox.x + bbox.width / 2;
       const cy = bbox.y + bbox.height / 2;
       setZoom(Number(nextZoom.toFixed(3)));
@@ -659,15 +702,51 @@ export default function StepDiagram({
     }
   }, []);
 
-  // Lock in camera framing using settled node coordinates before starting the cascade
+  // Diff-based step transition + Replay trigger + tight camera framing
   useLayoutEffect(() => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    reducedMotionRef.current = prefersReduced;
+
+    const isReplay = prevStepKeyRef.current === stepKey && replayNonce > 0;
+    const isInitial = prevStepKeyRef.current === null;
+
+    if (isInitial || isReplay) {
+      existingNodesRef.current = new Set();
+      existingEdgesRef.current = new Set();
+      existingPillsRef.current = new Set();
+    } else {
+      existingNodesRef.current = new Set(
+        nodes.filter((n) => prevNodeIdsRef.current.has(n.id)).map((n) => n.id)
+      );
+      existingEdgesRef.current = new Set(
+        edges.filter((e) => prevEdgeIdsRef.current.has(e.id)).map((e) => e.id)
+      );
+      existingPillsRef.current = new Set(
+        nodes
+          .filter(
+            (n) =>
+              prevNodeIdsRef.current.has(n.id) &&
+              prevBadgesRef.current.get(n.id) === n.badge
+          )
+          .map((n) => n.id)
+      );
+    }
+
+    prevStepKeyRef.current = stepKey;
+    prevNodeIdsRef.current = new Set(nodes.map((n) => n.id));
+    prevEdgeIdsRef.current = new Set(edges.map((e) => e.id));
+    prevBadgesRef.current = new Map(nodes.map((n) => [n.id, n.badge]));
+
     for (const n of nodes) {
       const dropEl = nodeDropRefs.current.get(n.id);
       if (dropEl) {
         dropEl.setAttribute("transform", "translate(0, 0)");
       }
     }
-    snappedRef.current = false;
+
+    snappedRef.current = prefersReduced;
     revealStartRef.current = performance.now();
     phaseRef.current.clear();
     impactUntilRef.current.clear();
@@ -683,7 +762,7 @@ export default function StepDiagram({
       revealStartRef.current = performance.now();
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [stepKey, nodes, fitViewport]);
+  }, [stepKey, nodes, edges, replayNonce, fitViewport]);
 
   const edgesMeta = useMemo(
     () =>
@@ -711,7 +790,7 @@ export default function StepDiagram({
     [edges, nodes]
   );
 
-  // Unified 60fps loop: sequential reveal choreography + packet trails + keycap impact physics
+  // Unified 60fps loop: diff-based reveal + packet trails + keycap impact physics
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
@@ -723,10 +802,25 @@ export default function StepDiagram({
         ? Number.POSITIVE_INFINITY
         : Math.max(0, now - revealStartRef.current);
 
-      // 1. Node Stage 1 & 3: Drop-in + expanding shadow + floating pill pop-in
+      // Compute earliest new element offset so diff-only reveals start immediately at t=0
+      let minNewOffset = Number.POSITIVE_INFINITY;
       for (const n of nodes) {
-        const startMs = timeline.nodeRevealMs.get(n.id) ?? 0;
-        const p = Math.max(0, Math.min(1, (elapsed - startMs) / DROP_MS));
+        if (!existingNodesRef.current.has(n.id)) {
+          minNewOffset = Math.min(minNewOffset, timeline.nodeRevealMs.get(n.id) ?? 0);
+        }
+      }
+      for (const meta of edgesMeta) {
+        if (!existingEdgesRef.current.has(meta.id)) {
+          minNewOffset = Math.min(minNewOffset, timeline.edgeRevealMs.get(meta.id) ?? 0);
+        }
+      }
+      const timeShift = Number.isFinite(minNewOffset) ? minNewOffset : 0;
+
+      // 1. Nodes: keep existing anchored, drop-in newly added only
+      for (const n of nodes) {
+        const isExisting = existingNodesRef.current.has(n.id);
+        const startMs = Math.max(0, (timeline.nodeRevealMs.get(n.id) ?? 0) - timeShift);
+        const p = isExisting ? 1 : Math.max(0, Math.min(1, (elapsed - startMs) / DROP_MS));
         const eased = easeOutCubic(p);
 
         const isActive = Boolean(n.status && n.status !== "idle");
@@ -753,18 +847,26 @@ export default function StepDiagram({
 
         const pillEl = nodePillRefs.current.get(n.id);
         if (pillEl) {
-          const pillStart = timeline.pillRevealMs.get(n.id) ?? startMs + DROP_MS + 100;
-          const pp = Math.max(0, Math.min(1, (elapsed - pillStart) / PILL_POP_MS));
+          const pillSettled = existingPillsRef.current.has(n.id);
+          const pillStart = isExisting
+            ? 40
+            : Math.max(0, (timeline.pillRevealMs.get(n.id) ?? startMs + DROP_MS + 100) - timeShift);
+          const pp = pillSettled
+            ? 1
+            : Math.max(0, Math.min(1, (elapsed - pillStart) / PILL_POP_MS));
           const pScale = 0.85 + 0.15 * easeOutBack(pp);
           pillEl.setAttribute("opacity", easeOutCubic(pp).toFixed(3));
           pillEl.setAttribute("transform", `scale(${pScale.toFixed(3)})`);
         }
       }
 
-      // 2. Stage 2 & Packet Loop: Edge draw-on via stroke-dashoffset + post-reveal packets
+      // 2. Edges: draw-on newly added only, then start continuous packets
       for (const meta of edgesMeta) {
-        const edgeStart = timeline.edgeRevealMs.get(meta.id) ?? 0;
-        const ep = Math.max(0, Math.min(1, (elapsed - edgeStart) / EDGE_DRAW_MS));
+        const isExisting = existingEdgesRef.current.has(meta.id);
+        const edgeStart = Math.max(0, (timeline.edgeRevealMs.get(meta.id) ?? 0) - timeShift);
+        const ep = isExisting
+          ? 1
+          : Math.max(0, Math.min(1, (elapsed - edgeStart) / EDGE_DRAW_MS));
         const easedEdge = easeOutCubic(ep);
 
         const edgeGrp = edgeGroupRefs.current.get(meta.id);
@@ -794,13 +896,15 @@ export default function StepDiagram({
 
         const lblEl = edgeLabelRefs.current.get(meta.id);
         if (lblEl) {
-          const lp = Math.max(0, Math.min(1, (ep - 0.65) / 0.35));
+          const lp = isExisting ? 1 : Math.max(0, Math.min(1, (ep - 0.65) / 0.35));
           const targetLblOpacity = meta.active ? 1 : 0.35;
           lblEl.setAttribute("opacity", (targetLblOpacity * easeOutCubic(lp)).toFixed(3));
         }
 
-        const packetStart = timeline.edgePacketStartMs.get(meta.id) ?? 0;
-        const packetsReady = elapsed >= packetStart;
+        const packetStart = isExisting
+          ? 0
+          : Math.max(0, (timeline.edgePacketStartMs.get(meta.id) ?? 0) - timeShift);
+        const packetsReady = !reducedMotionRef.current && elapsed >= packetStart;
         const pktGrp = packetGroupRefs.current.get(meta.id);
         if (pktGrp) {
           pktGrp.setAttribute("opacity", packetsReady ? "1" : "0");
@@ -848,8 +952,12 @@ export default function StepDiagram({
         }
       }
 
-      // 3. Physical keycap depression (2.5px downward toward shadow) + top rim flash
+      // 3. Keycap impact depression + rim flash (skipped under reduced motion)
       for (const [nodeId, pressEl] of nodePressRefs.current.entries()) {
+        if (reducedMotionRef.current) {
+          pressEl.setAttribute("transform", "translate(0, 0)");
+          continue;
+        }
         const until = impactUntilRef.current.get(nodeId) ?? 0;
         const remaining = until - now;
         const isImpacted = remaining > 0;
@@ -868,7 +976,7 @@ export default function StepDiagram({
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [nodes, edgesMeta, timeline, hasAnyActiveNode]);
+  }, [nodes, edgesMeta, timeline, hasAnyActiveNode, replayNonce]);
 
   return (
     <div
@@ -937,10 +1045,20 @@ export default function StepDiagram({
         .iso-node:hover .iso-node-shadow {
           opacity: 0.55;
         }
+        @media (prefers-reduced-motion: reduce) {
+          .iso-glow-pulse {
+            animation: none;
+          }
+          .iso-node-lift,
+          .iso-node-shadow,
+          .iso-camera-group {
+            transition: none !important;
+          }
+        }
       `}</style>
 
-      {/* Bottom-left Packet Choreography Legend */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-30 hidden sm:flex items-center gap-3 rounded-full bg-[#fbf9f4]/90 border border-[#dad3c6] px-3 py-1 text-[10px] font-mono text-[#4a4263]">
+      {/* Bottom-left Packet Choreography Legend synced with palette */}
+      <div className="pointer-events-none absolute bottom-3 left-3 z-30 hidden sm:flex items-center gap-3 rounded-full bg-[#fbf9f4]/90 border border-[#dad3c6] px-3 py-1 text-[10px] font-mono text-[#1e1b2e]">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-2 h-2 rounded-full bg-[#f59e0b] border border-[#1e1b2e]" />
           request
@@ -950,13 +1068,26 @@ export default function StepDiagram({
           fast / hit
         </span>
         <span className="inline-flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-[#8b5cf6] border border-[#1e1b2e]" />
+          async / event
+        </span>
+        <span className="inline-flex items-center gap-1.5">
           <span className="w-2 h-2 rounded-full bg-[#f43f5e] border border-[#1e1b2e]" />
           error / drop
         </span>
       </div>
 
-      {/* Top-right Fit + Fullscreen Controls */}
+      {/* Top-right Replay + Fit + Fullscreen Controls */}
       <div className="absolute top-3 right-3 z-30 flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setReplayNonce((c) => c + 1)}
+          className="clay-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-mono font-bold text-[#1e1b2e] cursor-pointer"
+          title="Replay step animation"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          Replay
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -999,17 +1130,17 @@ export default function StepDiagram({
             />
           </pattern>
 
-          <marker id="iso-arrow-idle" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 2 L 8.5 5 L 0 8 z" fill="#b8b0c4" />
+          <marker id="iso-arrow-idle" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 2 L 8 5 L 0 8 z" fill="#b8b0c4" />
           </marker>
-          <marker id="iso-arrow-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 2 L 8.5 5 L 0 8 z" fill={INK} />
+          <marker id="iso-arrow-ink" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 2 L 8 5 L 0 8 z" fill={INK} />
           </marker>
-          <marker id="iso-arrow-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 2 L 8.5 5 L 0 8 z" fill="#b45309" />
+          <marker id="iso-arrow-warn" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 2 L 8 5 L 0 8 z" fill="#b45309" />
           </marker>
-          <marker id="iso-arrow-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 2 L 8.5 5 L 0 8 z" fill="#be123c" />
+          <marker id="iso-arrow-err" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 2 L 8 5 L 0 8 z" fill="#be123c" />
           </marker>
         </defs>
 
@@ -1017,19 +1148,31 @@ export default function StepDiagram({
 
         {/* SVG-space Camera Transform (exact 1:1 with getBBox) */}
         <g
+          className="iso-camera-group"
           transform={`translate(${VIEW_W / 2 + pan.x}, ${VIEW_H / 2 + pan.y}) scale(${zoom}) translate(${-VIEW_W / 2}, ${-VIEW_H / 2})`}
           style={{
-            transition: isDragging ? "none" : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+            transition: isDragging
+              ? "none"
+              : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
           }}
         >
           <g ref={sceneGroupRef}>
-            {/* Stage 2: Crisp Single-Stroke Connectors + Post-Reveal Packet Trails */}
+            {/* Connectors & Post-Reveal Packet Trails */}
             {edges.map((edge) => {
               const fromP = projectedMap.get(edge.from);
               const toP = projectedMap.get(edge.to);
               if (!fromP || !toP) return null;
 
-              const { d } = buildIsoTracePath(fromP.sx, fromP.sy, toP.sx, toP.sy);
+              const offset = edgeOffsetMap.get(edge.id) ?? 0;
+              const { d } = buildIsoTracePath(
+                fromP.sx,
+                fromP.sy,
+                toP.sx,
+                toP.sy,
+                fromP.size.w,
+                toP.size.w,
+                offset
+              );
               const style = getEdgeStyle(edge);
               const packetCount = edge.active ? edge.packets ?? 3 : 0;
               const batch = isBatchEdge(edge, toP.node);
@@ -1123,10 +1266,9 @@ export default function StepDiagram({
               );
             })}
 
-            {/* Stage 1 & 3: Unified 2.5D Extruded Slabs with Sequential Drop-In */}
-            {sortedProjected.map(({ node, sx, sy }) => {
+            {/* Unified 2.5D Extruded Slabs */}
+            {sortedProjected.map(({ node, sx, sy, size }) => {
               const palette = getTilePalette(node.status, node.kind);
-              const size = getTileSize(node.kind);
               const isActive = Boolean(node.status && node.status !== "idle");
               const gradId = `tile-top-${node.id}`;
               const labelText =
@@ -1185,7 +1327,7 @@ export default function StepDiagram({
                     </g>
                   )}
 
-                  {/* Ground contact shadow: fades & expands as tile lands */}
+                  {/* Ground contact shadow */}
                   <g
                     ref={(el) => {
                       if (el) nodeShadowRefs.current.set(node.id, el);
@@ -1216,9 +1358,7 @@ export default function StepDiagram({
                     }}
                     opacity={0}
                   >
-                    {/* Hover Lift Layer (smooth -4px lift on hover) */}
                     <g className="iso-node-lift">
-                      {/* Physical Keycap Impact Layer (+2.5px press down on packet arrival) */}
                       <g
                         ref={(el) => {
                           if (el) nodePressRefs.current.set(node.id, el);
@@ -1248,7 +1388,6 @@ export default function StepDiagram({
                           );
                         })}
 
-                        {/* Top cushioned face + inner rim */}
                         <g transform="scale(1, 0.57735) rotate(45)">
                           <rect
                             x={-size.w / 2}
@@ -1278,7 +1417,7 @@ export default function StepDiagram({
                           />
                         </g>
 
-                        {/* Crisp Upright 0° Icon + Title + Subtitle */}
+                        {/* Crisp Upright 0° Icon + Title + High-Contrast Subtitle */}
                         <g className="pointer-events-none">
                           <g transform="translate(0, -25) scale(0.92)">
                             <TileGlyph kind={node.kind} color={INK} />
@@ -1301,17 +1440,17 @@ export default function StepDiagram({
                               y={11 + li * 10.5}
                               textAnchor="middle"
                               fontSize="9"
-                              fontWeight="500"
+                              fontWeight="600"
                               fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                               fill={INK}
-                              opacity="0.78"
+                              opacity="0.85"
                             >
                               {line}
                             </text>
                           ))}
                         </g>
 
-                        {/* Floating pill: pops in 100ms after tile lands */}
+                        {/* Floating pill */}
                         {node.badge && (() => {
                           const pw = Math.max(72, node.badge.length * 6.5 + 22);
                           return (
@@ -1371,7 +1510,16 @@ export default function StepDiagram({
               const toP = projectedMap.get(edge.to);
               if (!fromP || !toP) return null;
 
-              const { mx, my } = buildIsoTracePath(fromP.sx, fromP.sy, toP.sx, toP.sy);
+              const offset = edgeOffsetMap.get(edge.id) ?? 0;
+              const { mx, my } = buildIsoTracePath(
+                fromP.sx,
+                fromP.sy,
+                toP.sx,
+                toP.sy,
+                fromP.size.w,
+                toP.size.w,
+                offset
+              );
               const w = Math.max(66, edge.label.length * 6.6 + 16);
 
               return (
