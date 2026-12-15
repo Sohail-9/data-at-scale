@@ -98,6 +98,27 @@ export default function PlatformNavbar() {
               <span>{hydrated ? completed.length : 0}</span>
               <span className="opacity-75"> / {TOTAL_LESSONS}</span>
             </div>
+
+            <a
+              href="https://www.linkedin.com/in/shaiksohail96/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden sm:inline-flex items-center gap-2 pl-2 border-l border-[#dad3c6] group"
+              title="LinkedIn — shaiksohail96"
+            >
+              <span className="w-7 h-7 rounded-lg bg-[#0a66c2] text-white font-sans font-extrabold text-xs flex items-center justify-center shadow-[0_2px_0_rgba(10,102,194,0.35)] group-hover:-translate-y-0.5 transition-transform">
+                in
+              </span>
+              <span className="leading-tight">
+                <span className="block text-[9px] font-mono text-[#6a608a]">
+                  built by
+                </span>
+                <span className="relative inline-block text-[11px] font-mono font-bold text-[#1e1b2e]">
+                  <span className="relative z-10">@shaiksohail96</span>
+                  <span className="absolute left-0 right-0 bottom-0 h-1.5 bg-[#c2ebd0] -z-0" />
+                </span>
+              </span>
+            </a>
           </div>
         </div>
 
