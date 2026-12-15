@@ -263,6 +263,7 @@ export default function LessonPlayer({
                   edges={currentStep.edges}
                   stepKey={`${lesson.slug}-${currentStep.id}`}
                   fillHeight
+                  showReplay={false}
                 />
 
                 {/* Stage Tools (top-left inside canvas, clear of bottom-left legend) */}

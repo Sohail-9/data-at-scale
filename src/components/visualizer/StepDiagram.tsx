@@ -17,6 +17,7 @@ interface StepDiagramProps {
   stepKey: string;
   onNodeClick?: (nodeId: string) => void;
   fillHeight?: boolean;
+  showReplay?: boolean;
 }
 
 const VIEW_W = 1000;
@@ -247,17 +248,13 @@ function getEdgeStyle(edge: DiagramEdge) {
   }
 }
 
-/**
- * Compute topological flow-order reveal timestamps for nodes, edges, pills, and packets.
- */
 function computeRevealTimeline(nodes: DiagramNode[], edges: DiagramEdge[]) {
   const nodeRevealMs = new Map<string, number>();
   const edgeRevealMs = new Map<string, number>();
   const pillRevealMs = new Map<string, number>();
-  const edgePacketStartMs = new Map<string, number>();
 
   if (nodes.length === 0) {
-    return { nodeRevealMs, edgeRevealMs, pillRevealMs, edgePacketStartMs };
+    return { nodeRevealMs, edgeRevealMs, pillRevealMs };
   }
 
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
@@ -358,14 +355,7 @@ function computeRevealTimeline(nodes: DiagramNode[], edges: DiagramEdge[]) {
     pillRevealMs.set(id, t + DROP_MS * scale + 100 * scale);
   }
 
-  for (const e of edges) {
-    const tFromDone = (nodeRevealMs.get(e.from) ?? 0) + DROP_MS * scale;
-    const tEdgeDone = (edgeRevealMs.get(e.id) ?? 0) + EDGE_DRAW_MS * scale;
-    const tToDone = (nodeRevealMs.get(e.to) ?? 0) + DROP_MS * scale;
-    edgePacketStartMs.set(e.id, Math.max(tFromDone, tEdgeDone, tToDone));
-  }
-
-  return { nodeRevealMs, edgeRevealMs, pillRevealMs, edgePacketStartMs };
+  return { nodeRevealMs, edgeRevealMs, pillRevealMs };
 }
 
 function projectIsoPoint(xPct: number, yPct: number) {
@@ -379,10 +369,6 @@ function projectIsoPoint(xPct: number, yPct: number) {
   return { sx, sy, depth: u + v + dx * 0.01 };
 }
 
-/**
- * Clean isometric trunk-and-branch routing with Q-rounded bends,
- * ±8px bidirectional parallel offset, and ~3px clearance outside tile borders.
- */
 function buildIsoTracePath(
   x1: number,
   y1: number,
@@ -408,6 +394,8 @@ function buildIsoTracePath(
     if (spanX <= 12 || Math.abs(spanY) < 8) {
       return {
         d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`,
+        sx,
+        sy,
         mx: (sx + ex) / 2,
         my: (sy + ey) / 2,
       };
@@ -446,12 +434,13 @@ function buildIsoTracePath(
         `Q ${kx.toFixed(1)} ${ey.toFixed(1)} ${p4x.toFixed(1)} ${p4y.toFixed(1)}`,
         `L ${ex.toFixed(1)} ${ey.toFixed(1)}`,
       ].join(" "),
+      sx,
+      sy,
       mx: (bx + kx) / 2,
       my: (sy + ey) / 2,
     };
   }
 
-  // Vertical or reverse-direction path with perpendicular offset and 3px tile clearance
   const dist = Math.hypot(dx, dy) || 1;
   const ux = dx / dist;
   const uy = dy / dist;
@@ -468,6 +457,8 @@ function buildIsoTracePath(
 
   return {
     d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)}`,
+    sx,
+    sy,
     mx: (sx + ex) / 2,
     my: (sy + ey) / 2,
   };
@@ -567,20 +558,24 @@ export default function StepDiagram({
   stepKey,
   onNodeClick,
   fillHeight = false,
+  showReplay = true,
 }: StepDiagramProps) {
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState(false);
   const [replayNonce, setReplayNonce] = useState(0);
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const [selection, setSelection] = useState<{ key: string; id: string } | null>(null);
   const selectedNodeId = selection?.key === stepKey ? selection.id : null;
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const cameraGroupRef = useRef<SVGGElement | null>(null);
   const sceneGroupRef = useRef<SVGGElement | null>(null);
+  const cameraRef = useRef<{ zoom: number; panX: number; panY: number }>({
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+  });
 
-  // Edge animation & reveal refs
+  // StepKey-namespaced refs so rAF never reads stale elements from previous steps
   const edgeGroupRefs = useRef<Map<string, SVGGElement>>(new Map());
   const pathRefs = useRef<Map<string, SVGPathElement>>(new Map());
   const edgeLabelRefs = useRef<Map<string, SVGGElement>>(new Map());
@@ -588,7 +583,6 @@ export default function StepDiagram({
   const packetRefs = useRef<Map<string, SVGElement>>(new Map());
   const trailRefs = useRef<Map<string, SVGCircleElement>>(new Map());
 
-  // Node animation & reveal refs
   const nodeDropRefs = useRef<Map<string, SVGGElement>>(new Map());
   const nodeShadowRefs = useRef<Map<string, SVGGElement>>(new Map());
   const nodeGlowRefs = useRef<Map<string, SVGGElement>>(new Map());
@@ -615,356 +609,422 @@ export default function StepDiagram({
     snappedRef.current = true;
   }, []);
 
-  const projectedMap = useMemo(() => {
-    const map = new Map<
-      string,
-      { node: DiagramNode; sx: number; sy: number; depth: number; size: { w: number; h: number; depth: number } }
-    >();
-    for (const n of nodes) {
-      const { sx, sy, depth } = projectIsoPoint(n.x, n.y);
-      map.set(n.id, { node: n, sx, sy, depth, size: getTileSize(n.kind) });
-    }
-    return map;
-  }, [nodes]);
-
-  const sortedProjected = useMemo(
-    () => Array.from(projectedMap.values()).sort((a, b) => a.depth - b.depth),
-    [projectedMap]
-  );
-
-  // Bidirectional edge offset (±8px parallel separation when opposite edges share a node pair)
-  const edgeOffsetMap = useMemo(() => {
-    const offsets = new Map<string, number>();
-    const pairMap = new Map<string, DiagramEdge[]>();
-    for (const e of edges) {
-      const key = e.from < e.to ? `${e.from}::${e.to}` : `${e.to}::${e.from}`;
-      const list = pairMap.get(key) ?? [];
-      list.push(e);
-      pairMap.set(key, list);
-    }
-    for (const list of pairMap.values()) {
-      if (list.length < 2) continue;
-      const hasForward = list.some((e) => e.from < e.to);
-      const hasBackward = list.some((e) => e.from > e.to);
-      if (hasForward && hasBackward) {
-        for (const e of list) {
-          offsets.set(e.id, e.from < e.to ? -8 : 8);
-        }
-      } else {
-        list.forEach((e, idx) => {
-          offsets.set(e.id, (idx - (list.length - 1) / 2) * 14);
-        });
-      }
-    }
-    return offsets;
-  }, [edges]);
-
-  const timeline = useMemo(
-    () => computeRevealTimeline(nodes, edges),
-    [nodes, edges]
-  );
-
-  const selectedNode = selectedNodeId
-    ? projectedMap.get(selectedNodeId)?.node ?? null
-    : null;
-  const hasAnyActiveNode = nodes.some((n) => n.status && n.status !== "idle");
-
-  // Tight viewport framing around settled bounding box (~40px padding)
-  const fitViewport = useCallback(() => {
-    const grp = sceneGroupRef.current;
-    if (!grp) {
-      setZoom(1);
-      setPan({ x: 0, y: 0 });
-      return;
-    }
-    try {
-      const bbox = grp.getBBox();
-      if (bbox.width <= 0 || bbox.height <= 0) {
-        setZoom(1);
-        setPan({ x: 0, y: 0 });
-        return;
-      }
-      const paddedW = bbox.width + 80;
-      const paddedH = bbox.height + 80;
-      const scaleX = VIEW_W / paddedW;
-      const scaleY = VIEW_H / paddedH;
-      const nextZoom = Math.min(1.65, Math.max(0.55, Math.min(scaleX, scaleY)));
-      const cx = bbox.x + bbox.width / 2;
-      const cy = bbox.y + bbox.height / 2;
-      setZoom(Number(nextZoom.toFixed(3)));
-      setPan({
-        x: Math.round((VIEW_W / 2 - cx) * nextZoom),
-        y: Math.round((VIEW_H / 2 - cy) * nextZoom),
-      });
-    } catch {
-      setZoom(1);
-      setPan({ x: 0, y: 0 });
-    }
+  const applyCamera = useCallback((smooth: boolean) => {
+    const camEl = cameraGroupRef.current;
+    if (!camEl) return;
+    const { zoom, panX, panY } = cameraRef.current;
+    camEl.style.transition =
+      smooth && !reducedMotionRef.current
+        ? "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)"
+        : "none";
+    camEl.setAttribute(
+      "transform",
+      `translate(${VIEW_W / 2 + panX}, ${VIEW_H / 2 + panY}) scale(${zoom}) translate(${-VIEW_W / 2}, ${-VIEW_H / 2})`
+    );
   }, []);
 
-  // Diff-based step transition + Replay trigger + tight camera framing
-  useLayoutEffect(() => {
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    reducedMotionRef.current = prefersReduced;
+  const projectedMap = useMemo(() => {
+    const map = new Map <
+      string,
+      {
+      node: DiagramNode;
+      sx: number;
+      sy: number;
+      depth: number;
+      size: { w: number; h: number; depth: number };
+    }
+    > ();
+  for (const n of nodes) {
+    const { sx, sy, depth } = projectIsoPoint(n.x, n.y);
+    map.set(n.id, { node: n, sx, sy, depth, size: getTileSize(n.kind) });
+  }
+  return map;
+}, [nodes]);
 
-    const isReplay = prevStepKeyRef.current === stepKey && replayNonce > 0;
-    const isInitial = prevStepKeyRef.current === null;
+const sortedProjected = useMemo(
+  () => Array.from(projectedMap.values()).sort((a, b) => a.depth - b.depth),
+  [projectedMap]
+);
 
-    if (isInitial || isReplay) {
-      existingNodesRef.current = new Set();
-      existingEdgesRef.current = new Set();
-      existingPillsRef.current = new Set();
+const edgeOffsetMap = useMemo(() => {
+  const offsets = new Map<string, number>();
+  const pairMap = new Map<string, DiagramEdge[]>();
+  for (const e of edges) {
+    const key = e.from < e.to ? `${e.from}::${e.to}` : `${e.to}::${e.from}`;
+    const list = pairMap.get(key) ?? [];
+    list.push(e);
+    pairMap.set(key, list);
+  }
+  for (const list of pairMap.values()) {
+    if (list.length < 2) continue;
+    const hasForward = list.some((e) => e.from < e.to);
+    const hasBackward = list.some((e) => e.from > e.to);
+    if (hasForward && hasBackward) {
+      for (const e of list) {
+        offsets.set(e.id, e.from < e.to ? -8 : 8);
+      }
     } else {
-      existingNodesRef.current = new Set(
-        nodes.filter((n) => prevNodeIdsRef.current.has(n.id)).map((n) => n.id)
-      );
-      existingEdgesRef.current = new Set(
-        edges.filter((e) => prevEdgeIdsRef.current.has(e.id)).map((e) => e.id)
-      );
-      existingPillsRef.current = new Set(
-        nodes
-          .filter(
-            (n) =>
-              prevNodeIdsRef.current.has(n.id) &&
-              prevBadgesRef.current.get(n.id) === n.badge
-          )
-          .map((n) => n.id)
-      );
+      list.forEach((e, idx) => {
+        offsets.set(e.id, (idx - (list.length - 1) / 2) * 14);
+      });
     }
+  }
+  return offsets;
+}, [edges]);
 
-    prevStepKeyRef.current = stepKey;
-    prevNodeIdsRef.current = new Set(nodes.map((n) => n.id));
-    prevEdgeIdsRef.current = new Set(edges.map((e) => e.id));
-    prevBadgesRef.current = new Map(nodes.map((n) => [n.id, n.badge]));
+const timeline = useMemo(
+  () => computeRevealTimeline(nodes, edges),
+  [nodes, edges]
+);
 
-    for (const n of nodes) {
-      const dropEl = nodeDropRefs.current.get(n.id);
-      if (dropEl) {
-        dropEl.setAttribute("transform", "translate(0, 0)");
-      }
-    }
+const selectedNode = selectedNodeId
+  ? projectedMap.get(selectedNodeId)?.node ?? null
+  : null;
+const hasAnyActiveNode = nodes.some((n) => n.status && n.status !== "idle");
 
-    snappedRef.current = prefersReduced;
-    revealStartRef.current = performance.now();
-    phaseRef.current.clear();
-    impactUntilRef.current.clear();
-
-    const raf = window.requestAnimationFrame(() => {
-      for (const n of nodes) {
-        const dropEl = nodeDropRefs.current.get(n.id);
-        if (dropEl) {
-          dropEl.setAttribute("transform", "translate(0, 0)");
-        }
-      }
-      fitViewport();
-      revealStartRef.current = performance.now();
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [stepKey, nodes, edges, replayNonce, fitViewport]);
-
-  const edgesMeta = useMemo(
-    () =>
-      edges.map((e) => {
-        const toNode = nodes.find((n) => n.id === e.to);
-        const style = getEdgeStyle(e);
-        const markerId = !e.active
-          ? "url(#iso-arrow-idle)"
-          : e.variant === "bottleneck"
-          ? "url(#iso-arrow-warn)"
-          : e.variant === "error"
-          ? "url(#iso-arrow-err)"
-          : "url(#iso-arrow-ink)";
-        return {
-          id: e.id,
-          to: e.to,
-          active: Boolean(e.active),
-          count: e.active ? e.packets ?? 3 : 0,
-          speed: style.speed,
-          dash: style.dash,
-          markerId,
-          batch: isBatchEdge(e, toNode),
-        };
-      }),
-    [edges, nodes]
+// Tight viewport framing around settled bounding box (~40px padding)
+      const fitViewport = useCallback(
+        (smooth = true) => {
+          const grp = sceneGroupRef.current;
+          if (!grp) {
+            cameraRef.current = { zoom: 1, panX: 0, panY: 0 };
+            applyCamera(smooth);
+            return;
+          }
+try {
+  const bbox = grp.getBBox();
+  if (bbox.width <= 0 || bbox.height <= 0) {
+    cameraRef.current = { zoom: 1, panX: 0, panY: 0 };
+    applyCamera(smooth);
+    return;
+  }
+  const paddedW = bbox.width + 80;
+  const paddedH = bbox.height + 80;
+  const scaleX = VIEW_W / paddedW;
+  const scaleY = VIEW_H / paddedH;
+  const nextZoom = Number(
+    Math.min(1.65, Math.max(0.55, Math.min(scaleX, scaleY))).toFixed(3)
+  );
+  const cx = bbox.x + bbox.width / 2;
+  const cy = bbox.y + bbox.height / 2;
+  cameraRef.current = {
+    zoom: nextZoom,
+    panX: Math.round((VIEW_W / 2 - cx) * nextZoom),
+    panY: Math.round((VIEW_H / 2 - cy) * nextZoom),
+  };
+  applyCamera(smooth);
+} catch {
+  cameraRef.current = { zoom: 1, panX: 0, panY: 0 };
+  applyCamera(smooth);
+}
+    },
+[applyCamera]
   );
 
-  // Unified 60fps loop: diff-based reveal + packet trails + keycap impact physics
-  useEffect(() => {
-    let rafId = 0;
-    let lastTs = performance.now();
+const edgesMeta = useMemo(
+  () =>
+    edges.map((e) => {
+      const toNode = nodes.find((n) => n.id === e.to);
+      const style = getEdgeStyle(e);
+      const markerId = !e.active
+        ? "url(#iso-arrow-idle)"
+        : e.variant === "bottleneck"
+          ? "url(#iso-arrow-warn)"
+          : e.variant === "error"
+            ? "url(#iso-arrow-err)"
+            : "url(#iso-arrow-ink)";
+      return {
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        active: Boolean(e.active),
+        count: e.active ? e.packets ?? 3 : 0,
+        speed: style.speed,
+        dash: style.dash,
+        markerId,
+        batch: isBatchEdge(e, toNode),
+      };
+    }),
+  [edges, nodes]
+);
 
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTs) / 1000);
-      lastTs = now;
-      const elapsed = snappedRef.current
-        ? Number.POSITIVE_INFINITY
-        : Math.max(0, now - revealStartRef.current);
+// Synchronous useLayoutEffect on stepKey / replay:
+// 1) Reset packet progress & impacts
+// 2) Position nodes at settled coords & packets at path start points
+// 3) Run getBBox() tight framing synchronously before any frame ticks
+useLayoutEffect(() => {
+  const prefersReduced =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  reducedMotionRef.current = prefersReduced;
 
-      // Compute earliest new element offset so diff-only reveals start immediately at t=0
-      let minNewOffset = Number.POSITIVE_INFINITY;
-      for (const n of nodes) {
-        if (!existingNodesRef.current.has(n.id)) {
-          minNewOffset = Math.min(minNewOffset, timeline.nodeRevealMs.get(n.id) ?? 0);
-        }
-      }
-      for (const meta of edgesMeta) {
-        if (!existingEdgesRef.current.has(meta.id)) {
-          minNewOffset = Math.min(minNewOffset, timeline.edgeRevealMs.get(meta.id) ?? 0);
-        }
-      }
-      const timeShift = Number.isFinite(minNewOffset) ? minNewOffset : 0;
+  const isReplay = prevStepKeyRef.current === stepKey && replayNonce > 0;
+  const isInitial = prevStepKeyRef.current === null;
 
-      // 1. Nodes: keep existing anchored, drop-in newly added only
-      for (const n of nodes) {
-        const isExisting = existingNodesRef.current.has(n.id);
-        const startMs = Math.max(0, (timeline.nodeRevealMs.get(n.id) ?? 0) - timeShift);
-        const p = isExisting ? 1 : Math.max(0, Math.min(1, (elapsed - startMs) / DROP_MS));
-        const eased = easeOutCubic(p);
+  if (isInitial || isReplay) {
+    existingNodesRef.current = new Set();
+    existingEdgesRef.current = new Set();
+    existingPillsRef.current = new Set();
+  } else {
+    existingNodesRef.current = new Set(
+      nodes.filter((n) => prevNodeIdsRef.current.has(n.id)).map((n) => n.id)
+    );
+    existingEdgesRef.current = new Set(
+      edges.filter((e) => prevEdgeIdsRef.current.has(e.id)).map((e) => e.id)
+    );
+    existingPillsRef.current = new Set(
+      nodes
+        .filter(
+          (n) =>
+            prevNodeIdsRef.current.has(n.id) &&
+            prevBadgesRef.current.get(n.id) === n.badge
+        )
+        .map((n) => n.id)
+    );
+  }
 
-        const isActive = Boolean(n.status && n.status !== "idle");
-        const targetOpacity = hasAnyActiveNode && !isActive ? 0.35 : 1;
+  prevStepKeyRef.current = stepKey;
+  prevNodeIdsRef.current = new Set(nodes.map((n) => n.id));
+  prevEdgeIdsRef.current = new Set(edges.map((e) => e.id));
+  prevBadgesRef.current = new Map(nodes.map((n) => [n.id, n.badge]));
 
-        const dropEl = nodeDropRefs.current.get(n.id);
-        if (dropEl) {
-          const dy = -14 * (1 - eased);
-          dropEl.setAttribute("transform", `translate(0, ${dy.toFixed(2)})`);
-          dropEl.setAttribute("opacity", (targetOpacity * eased).toFixed(3));
-        }
+  // Clear previous step packet phases & impacts
+  phaseRef.current.clear();
+  impactUntilRef.current.clear();
 
-        const shadowEl = nodeShadowRefs.current.get(n.id);
-        if (shadowEl) {
-          const sScale = 0.72 + 0.28 * eased;
-          shadowEl.setAttribute("opacity", (targetOpacity * eased).toFixed(3));
-          shadowEl.setAttribute("transform", `scale(${sScale.toFixed(3)})`);
-        }
+  // Ensure settled node transforms & initial packet positions at path start before getBBox()
+  for (const n of nodes) {
+    const dropEl = nodeDropRefs.current.get(`${stepKey}::${n.id}`);
+    if (dropEl) {
+      dropEl.setAttribute("transform", "translate(0, 0)");
+    }
+  }
 
-        const glowEl = nodeGlowRefs.current.get(n.id);
-        if (glowEl) {
-          glowEl.setAttribute("opacity", eased.toFixed(3));
-        }
+  for (const meta of edgesMeta) {
+    const eKey = `${stepKey}::${meta.id}`;
+    const pktGrp = packetGroupRefs.current.get(eKey);
+    if (pktGrp) pktGrp.setAttribute("opacity", "0");
 
-        const pillEl = nodePillRefs.current.get(n.id);
-        if (pillEl) {
-          const pillSettled = existingPillsRef.current.has(n.id);
-          const pillStart = isExisting
-            ? 40
-            : Math.max(0, (timeline.pillRevealMs.get(n.id) ?? startMs + DROP_MS + 100) - timeShift);
-          const pp = pillSettled
-            ? 1
-            : Math.max(0, Math.min(1, (elapsed - pillStart) / PILL_POP_MS));
-          const pScale = 0.85 + 0.15 * easeOutBack(pp);
-          pillEl.setAttribute("opacity", easeOutCubic(pp).toFixed(3));
-          pillEl.setAttribute("transform", `scale(${pScale.toFixed(3)})`);
-        }
-      }
+          const pathEl = pathRefs.current.get(eKey);
+          if (!pathEl || pathEl.getTotalLength() <= 0) continue;
+          const startPt = pathEl.getPointAtLength(0);
 
-      // 2. Edges: draw-on newly added only, then start continuous packets
-      for (const meta of edgesMeta) {
-        const isExisting = existingEdgesRef.current.has(meta.id);
-        const edgeStart = Math.max(0, (timeline.edgeRevealMs.get(meta.id) ?? 0) - timeShift);
-        const ep = isExisting
-          ? 1
-          : Math.max(0, Math.min(1, (elapsed - edgeStart) / EDGE_DRAW_MS));
-        const easedEdge = easeOutCubic(ep);
-
-        const edgeGrp = edgeGroupRefs.current.get(meta.id);
-        if (edgeGrp) {
-          const targetEdgeOpacity = meta.active ? 1 : 0.35;
-          edgeGrp.setAttribute("opacity", (ep > 0 ? targetEdgeOpacity : 0).toFixed(3));
-        }
-
-        const pathEl = pathRefs.current.get(meta.id);
-        if (!pathEl) continue;
-        const len = pathEl.getTotalLength();
-        if (len <= 0) continue;
-
-        if (ep < 1) {
-          pathEl.style.strokeDasharray = `${len} ${len}`;
-          pathEl.style.strokeDashoffset = `${(len * (1 - easedEdge)).toFixed(1)}`;
-          if (ep >= 0.86) {
-            pathEl.setAttribute("marker-end", meta.markerId);
-          } else {
-            pathEl.removeAttribute("marker-end");
-          }
-        } else {
-          pathEl.style.strokeDasharray = meta.dash ?? "none";
-          pathEl.style.strokeDashoffset = "0";
-          pathEl.setAttribute("marker-end", meta.markerId);
-        }
-
-        const lblEl = edgeLabelRefs.current.get(meta.id);
-        if (lblEl) {
-          const lp = isExisting ? 1 : Math.max(0, Math.min(1, (ep - 0.65) / 0.35));
-          const targetLblOpacity = meta.active ? 1 : 0.35;
-          lblEl.setAttribute("opacity", (targetLblOpacity * easeOutCubic(lp)).toFixed(3));
-        }
-
-        const packetStart = isExisting
-          ? 0
-          : Math.max(0, (timeline.edgePacketStartMs.get(meta.id) ?? 0) - timeShift);
-        const packetsReady = !reducedMotionRef.current && elapsed >= packetStart;
-        const pktGrp = packetGroupRefs.current.get(meta.id);
-        if (pktGrp) {
-          pktGrp.setAttribute("opacity", packetsReady ? "1" : "0");
-        }
-
-        if (!meta.active || !packetsReady) continue;
-
-        const prevPhase = phaseRef.current.get(meta.id) ?? 0;
-        const nextPhase = (prevPhase + dt * meta.speed) % 1;
-        phaseRef.current.set(meta.id, nextPhase);
-
-        for (let i = 0; i < meta.count; i++) {
-          const jitter = ((i * 37) % 11) * 0.008;
-          const t = (nextPhase + i / Math.max(meta.count, 1) + jitter) % 1;
-          if (t >= 0.96) {
-            impactUntilRef.current.set(meta.to, now + 180);
-          }
-
-          const headEl = packetRefs.current.get(`${meta.id}-p-${i}`);
-          if (headEl) {
-            const pt = pathEl.getPointAtLength(t * len);
-            if (meta.batch) {
-              headEl.setAttribute(
-                "transform",
-                `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}) scale(1, 0.57735) rotate(45)`
-              );
-            } else {
-              headEl.setAttribute("cx", pt.x.toFixed(1));
-              headEl.setAttribute("cy", pt.y.toFixed(1));
+          for (let i = 0; i < meta.count; i++) {
+            const headEl = packetRefs.current.get(`${eKey}-p-${i}`);
+            if (headEl) {
+              if (meta.batch) {
+                headEl.setAttribute(
+                  "transform",
+                  `translate(${startPt.x.toFixed(1)}, ${startPt.y.toFixed(1)}) scale(1, 0.57735) rotate(45)`
+                );
+              } else {
+                headEl.setAttribute("cx", startPt.x.toFixed(1));
+                headEl.setAttribute("cy", startPt.y.toFixed(1));
+              }
+            }
+            for (let tr = 1; tr <= 3; tr++) {
+              const trailEl = trailRefs.current.get(`${eKey}-p-${i}-t-${tr}`);
+              if (trailEl) {
+                trailEl.setAttribute("cx", startPt.x.toFixed(1));
+                trailEl.setAttribute("cy", startPt.y.toFixed(1));
+                trailEl.setAttribute("opacity", "0");
+              }
             }
           }
+    }
 
-          for (let tr = 1; tr <= 3; tr++) {
-            const trailEl = trailRefs.current.get(`${meta.id}-p-${i}-t-${tr}`);
-            if (!trailEl) continue;
-            const tTrail = Math.max(0, t - tr * 0.022);
-            const ptTrail = pathEl.getPointAtLength(tTrail * len);
-            trailEl.setAttribute("cx", ptTrail.x.toFixed(1));
-            trailEl.setAttribute("cy", ptTrail.y.toFixed(1));
-            trailEl.setAttribute(
-              "opacity",
-              t < tr * 0.022 ? "0" : String(0.62 - tr * 0.16)
-            );
-          }
-        }
+// Tight getBBox() framing on settled positions
+fitViewport(false);
+
+snappedRef.current = prefersReduced;
+revealStartRef.current = performance.now();
+  }, [stepKey, nodes, edges, edgesMeta, replayNonce, fitViewport]);
+
+// Unified 60fps loop: diff-based reveal + gated packets + keycap impact physics
+useEffect(() => {
+  let rafId = 0;
+  let lastTs = performance.now();
+
+  const tick = (now: number) => {
+    const dt = Math.min(0.05, (now - lastTs) / 1000);
+    lastTs = now;
+    const elapsed = snappedRef.current
+      ? Number.POSITIVE_INFINITY
+      : Math.max(0, now - revealStartRef.current);
+
+    let minNewOffset = Number.POSITIVE_INFINITY;
+    for (const n of nodes) {
+      if (!existingNodesRef.current.has(n.id)) {
+        minNewOffset = Math.min(minNewOffset, timeline.nodeRevealMs.get(n.id) ?? 0);
+      }
+    }
+    for (const meta of edgesMeta) {
+      if (!existingEdgesRef.current.has(meta.id)) {
+        minNewOffset = Math.min(minNewOffset, timeline.edgeRevealMs.get(meta.id) ?? 0);
+      }
+    }
+    const timeShift = Number.isFinite(minNewOffset) ? minNewOffset : 0;
+
+    // Track exact settled timestamp of every node for strict packet gating
+    const nodeDoneMs = new Map<string, number>();
+    for (const n of nodes) {
+      const isExisting = existingNodesRef.current.has(n.id);
+      const startMs = Math.max(0, (timeline.nodeRevealMs.get(n.id) ?? 0) - timeShift);
+      nodeDoneMs.set(n.id, isExisting ? 0 : startMs + DROP_MS);
+
+      const p = isExisting ? 1 : Math.max(0, Math.min(1, (elapsed - startMs) / DROP_MS));
+      const eased = easeOutCubic(p);
+
+      const isActive = Boolean(n.status && n.status !== "idle");
+      const targetOpacity = hasAnyActiveNode && !isActive ? 0.35 : 1;
+      const nKey = `${stepKey}::${n.id}`;
+
+      const dropEl = nodeDropRefs.current.get(nKey);
+      if (dropEl) {
+        const dy = -14 * (1 - eased);
+        dropEl.setAttribute("transform", `translate(0, ${dy.toFixed(2)})`);
+        dropEl.setAttribute("opacity", (targetOpacity * eased).toFixed(3));
       }
 
-      // 3. Keycap impact depression + rim flash (skipped under reduced motion)
-      for (const [nodeId, pressEl] of nodePressRefs.current.entries()) {
+      const shadowEl = nodeShadowRefs.current.get(nKey);
+      if (shadowEl) {
+        const sScale = 0.72 + 0.28 * eased;
+        shadowEl.setAttribute("opacity", (targetOpacity * eased).toFixed(3));
+        shadowEl.setAttribute("transform", `scale(${sScale.toFixed(3)})`);
+      }
+
+      const glowEl = nodeGlowRefs.current.get(nKey);
+      if (glowEl) {
+        glowEl.setAttribute("opacity", eased.toFixed(3));
+      }
+
+      const pillEl = nodePillRefs.current.get(nKey);
+      if (pillEl) {
+        const pillSettled = existingPillsRef.current.has(n.id);
+        const pillStart = isExisting
+          ? 40
+          : Math.max(0, (timeline.pillRevealMs.get(n.id) ?? startMs + DROP_MS + 100) - timeShift);
+        const pp = pillSettled
+          ? 1
+          : Math.max(0, Math.min(1, (elapsed - pillStart) / PILL_POP_MS));
+        const pScale = 0.85 + 0.15 * easeOutBack(pp);
+        pillEl.setAttribute("opacity", easeOutCubic(pp).toFixed(3));
+        pillEl.setAttribute("transform", `scale(${pScale.toFixed(3)})`);
+      }
+    }
+
+    // 2. Edges + strict packet gating (isEdgeReady === true only when from, to, & edge are settled)
+    for (const meta of edgesMeta) {
+      const eKey = `${stepKey}::${meta.id}`;
+      const isExisting = existingEdgesRef.current.has(meta.id);
+      const edgeStart = Math.max(0, (timeline.edgeRevealMs.get(meta.id) ?? 0) - timeShift);
+      const ep = isExisting
+        ? 1
+        : Math.max(0, Math.min(1, (elapsed - edgeStart) / EDGE_DRAW_MS));
+      const easedEdge = easeOutCubic(ep);
+
+      const edgeGrp = edgeGroupRefs.current.get(eKey);
+      if (edgeGrp) {
+        const targetEdgeOpacity = meta.active ? 1 : 0.35;
+        edgeGrp.setAttribute("opacity", (ep > 0 ? targetEdgeOpacity : 0).toFixed(3));
+      }
+
+      const pathEl = pathRefs.current.get(eKey);
+      if (!pathEl) continue;
+      const len = pathEl.getTotalLength();
+      if (len <= 0) continue;
+
+      if (ep < 1) {
+        pathEl.style.strokeDasharray = `${len} ${len}`;
+        pathEl.style.strokeDashoffset = `${(len * (1 - easedEdge)).toFixed(1)}`;
+        if (ep >= 0.86) {
+          pathEl.setAttribute("marker-end", meta.markerId);
+        } else {
+          pathEl.removeAttribute("marker-end");
+        }
+      } else {
+        pathEl.style.strokeDasharray = meta.dash ?? "none";
+        pathEl.style.strokeDashoffset = "0";
+        pathEl.setAttribute("marker-end", meta.markerId);
+      }
+
+      const lblEl = edgeLabelRefs.current.get(eKey);
+      if (lblEl) {
+        const lp = isExisting ? 1 : Math.max(0, Math.min(1, (ep - 0.65) / 0.35));
+        const targetLblOpacity = meta.active ? 1 : 0.35;
+        lblEl.setAttribute("opacity", (targetLblOpacity * easeOutCubic(lp)).toFixed(3));
+      }
+
+      const edgeDoneMs = isExisting ? 0 : edgeStart + EDGE_DRAW_MS;
+      const fromDoneMs = nodeDoneMs.get(meta.from) ?? 0;
+      const toDoneMs = nodeDoneMs.get(meta.to) ?? 0;
+      const isEdgeReady =
+        !reducedMotionRef.current &&
+        elapsed >= Math.max(edgeDoneMs, fromDoneMs, toDoneMs);
+
+      const pktGrp = packetGroupRefs.current.get(eKey);
+      if (pktGrp) {
+        pktGrp.setAttribute("opacity", isEdgeReady ? "1" : "0");
+      }
+
+      if (!meta.active || !isEdgeReady) continue;
+
+      const prevPhase = phaseRef.current.get(eKey) ?? 0;
+      const nextPhase = (prevPhase + dt * meta.speed) % 1;
+      phaseRef.current.set(eKey, nextPhase);
+
+      for (let i = 0; i < meta.count; i++) {
+        const jitter = ((i * 37) % 11) * 0.008;
+        const t = (nextPhase + i / Math.max(meta.count, 1) + jitter) % 1;
+        if (t >= 0.96) {
+          impactUntilRef.current.set(meta.to, now + 180);
+        }
+
+        const headEl = packetRefs.current.get(`${eKey}-p-${i}`);
+        if (headEl) {
+          const pt = pathEl.getPointAtLength(t * len);
+          if (meta.batch) {
+            headEl.setAttribute(
+              "transform",
+              `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}) scale(1, 0.57735) rotate(45)`
+            );
+          } else {
+            headEl.setAttribute("cx", pt.x.toFixed(1));
+            headEl.setAttribute("cy", pt.y.toFixed(1));
+          }
+        }
+
+        for (let tr = 1; tr <= 3; tr++) {
+          const trailEl = trailRefs.current.get(`${eKey}-p-${i}-t-${tr}`);
+          if (!trailEl) continue;
+          const tTrail = Math.max(0, t - tr * 0.022);
+          const ptTrail = pathEl.getPointAtLength(tTrail * len);
+          trailEl.setAttribute("cx", ptTrail.x.toFixed(1));
+          trailEl.setAttribute("cy", ptTrail.y.toFixed(1));
+          trailEl.setAttribute(
+            "opacity",
+            t < tr * 0.022 ? "0" : String(0.62 - tr * 0.16)
+          );
+        }
+      }
+    }
+
+      // 3. Keycap impact depression + rim flash
+      for (const n of nodes) {
+        const nKey = `${stepKey}::${n.id}`;
+        const pressEl = nodePressRefs.current.get(nKey);
+        if (!pressEl) continue;
         if (reducedMotionRef.current) {
           pressEl.setAttribute("transform", "translate(0, 0)");
           continue;
         }
-        const until = impactUntilRef.current.get(nodeId) ?? 0;
+        const until = impactUntilRef.current.get(n.id) ?? 0;
         const remaining = until - now;
         const isImpacted = remaining > 0;
         const pressY = isImpacted ? (2.5 * Math.min(1, remaining / 120)).toFixed(2) : "0";
         pressEl.setAttribute("transform", `translate(0, ${pressY})`);
 
-        const rimEl = rimRefs.current.get(nodeId);
+        const rimEl = rimRefs.current.get(nKey);
         if (rimEl) {
           rimEl.setAttribute("stroke-width", isImpacted ? "2.4" : "1.2");
           rimEl.setAttribute("stroke-opacity", isImpacted ? "1" : "0.75");
@@ -976,49 +1036,58 @@ export default function StepDiagram({
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [nodes, edgesMeta, timeline, hasAnyActiveNode, replayNonce]);
+  }, [stepKey, nodes, edgesMeta, timeline, hasAnyActiveNode, replayNonce]);
 
-  return (
-    <div
-      className={
-        isFullscreen
-          ? "fixed inset-0 z-50 w-screen h-screen overflow-hidden select-none cursor-grab active:cursor-grabbing"
-          : fillHeight
+return (
+  <div
+    className={
+      isFullscreen
+        ? "fixed inset-0 z-50 w-screen h-screen overflow-hidden select-none cursor-grab active:cursor-grabbing"
+        : fillHeight
           ? "clay-card relative w-full h-[300px] lg:h-full overflow-hidden select-none cursor-grab active:cursor-grabbing"
           : "clay-card relative w-full h-[clamp(260px,40vh,440px)] overflow-hidden select-none cursor-grab active:cursor-grabbing"
-      }
-      style={{ background: "#f8f5ef" }}
-      onWheel={(e) => {
-        if (!e.ctrlKey && !e.metaKey) return;
-        e.preventDefault();
-        snapRevealToSettled();
-        setZoom((z) => Math.min(2.2, Math.max(0.5, Number((z - e.deltaY * 0.002).toFixed(2)))));
-      }}
-      onPointerDown={(e) => {
-        if ((e.target as HTMLElement).closest("button")) return;
-        snapRevealToSettled();
-        dragRef.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
-        setIsDragging(true);
-      }}
-      onPointerMove={(e) => {
-        if (!dragRef.current) return;
-        const rect = svgRef.current?.getBoundingClientRect();
-        const scale = rect && rect.width > 0 ? VIEW_W / rect.width : 1;
-        setPan({
-          x: dragRef.current.px + (e.clientX - dragRef.current.x) * scale,
-          y: dragRef.current.py + (e.clientY - dragRef.current.y) * scale,
-        });
-      }}
-      onPointerUp={() => {
-        dragRef.current = null;
-        setIsDragging(false);
-      }}
-      onPointerLeave={() => {
-        dragRef.current = null;
-        setIsDragging(false);
-      }}
-    >
-      <style>{`
+    }
+    style={{ background: "#f8f5ef" }}
+    onWheel={(e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      snapRevealToSettled();
+      const nextZoom = Math.min(
+        2.2,
+        Math.max(0.5, Number((cameraRef.current.zoom - e.deltaY * 0.002).toFixed(2)))
+      );
+      cameraRef.current = { ...cameraRef.current, zoom: nextZoom };
+      applyCamera(true);
+    }}
+    onPointerDown={(e) => {
+      if ((e.target as HTMLElement).closest("button")) return;
+      snapRevealToSettled();
+      dragRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        px: cameraRef.current.panX,
+        py: cameraRef.current.panY,
+      };
+    }}
+    onPointerMove={(e) => {
+      if (!dragRef.current) return;
+      const rect = svgRef.current?.getBoundingClientRect();
+      const scale = rect && rect.width > 0 ? VIEW_W / rect.width : 1;
+      cameraRef.current = {
+        ...cameraRef.current,
+        panX: dragRef.current.px + (e.clientX - dragRef.current.x) * scale,
+        panY: dragRef.current.py + (e.clientY - dragRef.current.y) * scale,
+      };
+      applyCamera(false);
+    }}
+    onPointerUp={() => {
+      dragRef.current = null;
+    }}
+    onPointerLeave={() => {
+      dragRef.current = null;
+    }}
+  >
+    <style>{`
         @keyframes isoGlowPulse {
           0%, 100% {
             opacity: 0.45;
@@ -1057,28 +1126,29 @@ export default function StepDiagram({
         }
       `}</style>
 
-      {/* Bottom-left Packet Choreography Legend synced with palette */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-30 hidden sm:flex items-center gap-3 rounded-full bg-[#fbf9f4]/90 border border-[#dad3c6] px-3 py-1 text-[10px] font-mono text-[#1e1b2e]">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-[#f59e0b] border border-[#1e1b2e]" />
-          request
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-[#22c55e] border border-[#1e1b2e]" />
-          fast / hit
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-[#8b5cf6] border border-[#1e1b2e]" />
-          async / event
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-[#f43f5e] border border-[#1e1b2e]" />
-          error / drop
-        </span>
-      </div>
+    {/* Bottom-left Packet Choreography Legend synced with palette */}
+    <div className="pointer-events-none absolute bottom-3 left-3 z-30 hidden sm:flex items-center gap-3 rounded-full bg-[#fbf9f4]/90 border border-[#dad3c6] px-3 py-1 text-[10px] font-mono text-[#1e1b2e]">
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-2 h-2 rounded-full bg-[#f59e0b] border border-[#1e1b2e]" />
+        request
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-2 h-2 rounded-full bg-[#22c55e] border border-[#1e1b2e]" />
+        fast / hit
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-2 h-2 rounded-full bg-[#8b5cf6] border border-[#1e1b2e]" />
+        async / event
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-2 h-2 rounded-full bg-[#f43f5e] border border-[#1e1b2e]" />
+        error / drop
+      </span>
+    </div>
 
-      {/* Top-right Replay + Fit + Fullscreen Controls */}
-      <div className="absolute top-3 right-3 z-30 flex items-center gap-1.5">
+    {/* Top-right Replay + Fit + Fullscreen Controls */}
+    <div className="absolute top-3 right-3 z-30 flex items-center gap-1.5">
+      {showReplay && (
         <button
           type="button"
           onClick={() => setReplayNonce((c) => c + 1)}
@@ -1088,83 +1158,76 @@ export default function StepDiagram({
           <RotateCcw className="w-3.5 h-3.5" />
           Replay
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            snapRevealToSettled();
-            fitViewport();
-          }}
-          className="clay-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-mono font-bold text-[#1e1b2e] cursor-pointer"
-          title="Fit diagram to viewport"
-        >
-          <LocateFixed className="w-3.5 h-3.5" />
-          Fit
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            snapRevealToSettled();
-            setIsFullscreen((f) => !f);
-          }}
-          className="clay-btn p-2 text-[#1e1b2e] cursor-pointer"
-          title={isFullscreen ? "Exit fullscreen" : "Expand diagram fullscreen"}
-        >
-          {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-        </button>
-      </div>
-
-      {/* Unified 30° 2.5D Isometric SVG Scene */}
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-        preserveAspectRatio="xMidYMid meet"
-        className="w-full h-full"
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          snapRevealToSettled();
+          fitViewport(true);
+        }}
+        className="clay-btn inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-mono font-bold text-[#1e1b2e] cursor-pointer"
+        title="Fit diagram to viewport"
       >
-        <defs>
-          <pattern id="iso-draft-grid" width="48" height="27.71" patternUnits="userSpaceOnUse">
-            <path
-              d="M 24 0 L 48 13.855 L 24 27.71 L 0 13.855 Z"
-              fill="none"
-              stroke="rgba(30,27,46,0.055)"
-              strokeWidth="0.9"
-            />
-          </pattern>
+        <LocateFixed className="w-3.5 h-3.5" />
+        Fit
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          snapRevealToSettled();
+          setIsFullscreen((f) => !f);
+        }}
+        className="clay-btn p-2 text-[#1e1b2e] cursor-pointer"
+        title={isFullscreen ? "Exit fullscreen" : "Expand diagram fullscreen"}
+      >
+        {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+      </button>
+    </div>
 
-          <marker id="iso-arrow-idle" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 2 L 8 5 L 0 8 z" fill="#b8b0c4" />
-          </marker>
-          <marker id="iso-arrow-ink" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 2 L 8 5 L 0 8 z" fill={INK} />
-          </marker>
-          <marker id="iso-arrow-warn" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 2 L 8 5 L 0 8 z" fill="#b45309" />
-          </marker>
-          <marker id="iso-arrow-err" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 2 L 8 5 L 0 8 z" fill="#be123c" />
-          </marker>
-        </defs>
+    {/* Unified 30° 2.5D Isometric SVG Scene */}
+    <svg
+      ref={svgRef}
+      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+      preserveAspectRatio="xMidYMid meet"
+      className="w-full h-full"
+    >
+      <defs>
+        <pattern id="iso-draft-grid" width="48" height="27.71" patternUnits="userSpaceOnUse">
+          <path
+            d="M 24 0 L 48 13.855 L 24 27.71 L 0 13.855 Z"
+            fill="none"
+            stroke="rgba(30,27,46,0.055)"
+            strokeWidth="0.9"
+          />
+        </pattern>
 
-        <rect width={VIEW_W} height={VIEW_H} fill="url(#iso-draft-grid)" />
+        <marker id="iso-arrow-idle" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 2 L 8 5 L 0 8 z" fill="#b8b0c4" />
+        </marker>
+        <marker id="iso-arrow-ink" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 2 L 8 5 L 0 8 z" fill={INK} />
+        </marker>
+        <marker id="iso-arrow-warn" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 2 L 8 5 L 0 8 z" fill="#b45309" />
+        </marker>
+        <marker id="iso-arrow-err" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 2 L 8 5 L 0 8 z" fill="#be123c" />
+        </marker>
+      </defs>
 
-        {/* SVG-space Camera Transform (exact 1:1 with getBBox) */}
-        <g
-          className="iso-camera-group"
-          transform={`translate(${VIEW_W / 2 + pan.x}, ${VIEW_H / 2 + pan.y}) scale(${zoom}) translate(${-VIEW_W / 2}, ${-VIEW_H / 2})`}
-          style={{
-            transition: isDragging
-              ? "none"
-              : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
-          }}
-        >
+      <rect width={VIEW_W} height={VIEW_H} fill="url(#iso-draft-grid)" />
+
+        {/* Single Camera + Scene Group */}
+        <g ref={cameraGroupRef} className="iso-camera-group">
           <g ref={sceneGroupRef}>
-            {/* Connectors & Post-Reveal Packet Trails */}
+            {/* Connectors & Gated Packet Trails */}
             {edges.map((edge) => {
               const fromP = projectedMap.get(edge.from);
               const toP = projectedMap.get(edge.to);
               if (!fromP || !toP) return null;
 
               const offset = edgeOffsetMap.get(edge.id) ?? 0;
-              const { d } = buildIsoTracePath(
+              const { d, sx: startX, sy: startY } = buildIsoTracePath(
                 fromP.sx,
                 fromP.sy,
                 toP.sx,
@@ -1176,20 +1239,21 @@ export default function StepDiagram({
               const style = getEdgeStyle(edge);
               const packetCount = edge.active ? edge.packets ?? 3 : 0;
               const batch = isBatchEdge(edge, toP.node);
+              const eKey = `${stepKey}::${edge.id}`;
 
               return (
                 <g
-                  key={edge.id}
+                  key={eKey}
                   ref={(el) => {
-                    if (el) edgeGroupRefs.current.set(edge.id, el);
-                    else edgeGroupRefs.current.delete(edge.id);
+                    if (el) edgeGroupRefs.current.set(eKey, el);
+                    else edgeGroupRefs.current.delete(eKey);
                   }}
                   opacity={0}
                 >
                   <path
                     ref={(el) => {
-                      if (el) pathRefs.current.set(edge.id, el);
-                      else pathRefs.current.delete(edge.id);
+                      if (el) pathRefs.current.set(eKey, el);
+                      else pathRefs.current.delete(eKey);
                     }}
                     d={d}
                     fill="none"
@@ -1201,14 +1265,14 @@ export default function StepDiagram({
 
                   <g
                     ref={(el) => {
-                      if (el) packetGroupRefs.current.set(edge.id, el);
-                      else packetGroupRefs.current.delete(edge.id);
+                      if (el) packetGroupRefs.current.set(eKey, el);
+                      else packetGroupRefs.current.delete(eKey);
                     }}
                     opacity={0}
                     className="pointer-events-none"
                   >
                     {Array.from({ length: packetCount }).map((_, idx) => {
-                      const pKey = `${edge.id}-p-${idx}`;
+                      const pKey = `${eKey}-p-${idx}`;
                       return (
                         <g key={pKey}>
                           {[3, 2, 1].map((tr) => {
@@ -1220,8 +1284,8 @@ export default function StepDiagram({
                                   if (el) trailRefs.current.set(tKey, el);
                                   else trailRefs.current.delete(tKey);
                                 }}
-                                cx={fromP.sx}
-                                cy={fromP.sy}
+                                cx={startX}
+                                cy={startY}
                                 r={4.2 - tr * 0.9}
                                 fill={style.dotColor}
                                 opacity={0}
@@ -1240,6 +1304,7 @@ export default function StepDiagram({
                               width={9}
                               height={9}
                               rx={2}
+                              transform={`translate(${startX.toFixed(1)}, ${startY.toFixed(1)}) scale(1, 0.57735) rotate(45)`}
                               fill={style.dotColor}
                               stroke={INK}
                               strokeWidth="1.2"
@@ -1250,8 +1315,8 @@ export default function StepDiagram({
                                 if (el) packetRefs.current.set(pKey, el);
                                 else packetRefs.current.delete(pKey);
                               }}
-                              cx={fromP.sx}
-                              cy={fromP.sy}
+                              cx={startX}
+                              cy={startY}
                               r={4.6}
                               fill={style.dotColor}
                               stroke={INK}
@@ -1270,7 +1335,8 @@ export default function StepDiagram({
             {sortedProjected.map(({ node, sx, sy, size }) => {
               const palette = getTilePalette(node.status, node.kind);
               const isActive = Boolean(node.status && node.status !== "idle");
-              const gradId = `tile-top-${node.id}`;
+              const gradId = `tile-top-${stepKey}-${node.id}`;
+              const nKey = `${stepKey}::${node.id}`;
               const labelText =
                 node.label.length > 18 ? `${node.label.slice(0, 17)}…` : node.label;
               const subLines = node.sublabel ? wrapSublabel(node.sublabel, 16) : [];
@@ -1302,12 +1368,11 @@ export default function StepDiagram({
                     </linearGradient>
                   </defs>
 
-                  {/* Ambient floor pulse ring for active nodes */}
                   {isActive && (
                     <g
                       ref={(el) => {
-                        if (el) nodeGlowRefs.current.set(node.id, el);
-                        else nodeGlowRefs.current.delete(node.id);
+                        if (el) nodeGlowRefs.current.set(nKey, el);
+                        else nodeGlowRefs.current.delete(nKey);
                       }}
                       opacity={0}
                     >
@@ -1327,11 +1392,10 @@ export default function StepDiagram({
                     </g>
                   )}
 
-                  {/* Ground contact shadow */}
                   <g
                     ref={(el) => {
-                      if (el) nodeShadowRefs.current.set(node.id, el);
-                      else nodeShadowRefs.current.delete(node.id);
+                      if (el) nodeShadowRefs.current.set(nKey, el);
+                      else nodeShadowRefs.current.delete(nKey);
                     }}
                     opacity={0}
                   >
@@ -1350,19 +1414,18 @@ export default function StepDiagram({
                     </g>
                   </g>
 
-                  {/* Sequential Drop-In Layer (-14px -> 0) */}
                   <g
                     ref={(el) => {
-                      if (el) nodeDropRefs.current.set(node.id, el);
-                      else nodeDropRefs.current.delete(node.id);
+                      if (el) nodeDropRefs.current.set(nKey, el);
+                      else nodeDropRefs.current.delete(nKey);
                     }}
                     opacity={0}
                   >
                     <g className="iso-node-lift">
                       <g
                         ref={(el) => {
-                          if (el) nodePressRefs.current.set(node.id, el);
-                          else nodePressRefs.current.delete(node.id);
+                          if (el) nodePressRefs.current.set(nKey, el);
+                          else nodePressRefs.current.delete(nKey);
                         }}
                       >
                         {Array.from({ length: size.depth }).map((_, dIdx) => {
@@ -1402,8 +1465,8 @@ export default function StepDiagram({
                           />
                           <rect
                             ref={(el) => {
-                              if (el) rimRefs.current.set(node.id, el);
-                              else rimRefs.current.delete(node.id);
+                              if (el) rimRefs.current.set(nKey, el);
+                              else rimRefs.current.delete(nKey);
                             }}
                             x={-size.w / 2 + 2.5}
                             y={-size.h / 2 + 2.5}
@@ -1417,7 +1480,6 @@ export default function StepDiagram({
                           />
                         </g>
 
-                        {/* Crisp Upright 0° Icon + Title + High-Contrast Subtitle */}
                         <g className="pointer-events-none">
                           <g transform="translate(0, -25) scale(0.92)">
                             <TileGlyph kind={node.kind} color={INK} />
@@ -1450,15 +1512,14 @@ export default function StepDiagram({
                           ))}
                         </g>
 
-                        {/* Floating pill */}
                         {node.badge && (() => {
                           const pw = Math.max(72, node.badge.length * 6.5 + 22);
                           return (
                             <g transform={`translate(0, ${pillY.toFixed(1)})`}>
                               <g
                                 ref={(el) => {
-                                  if (el) nodePillRefs.current.set(node.id, el);
-                                  else nodePillRefs.current.delete(node.id);
+                                  if (el) nodePillRefs.current.set(nKey, el);
+                                  else nodePillRefs.current.delete(nKey);
                                 }}
                                 opacity={0}
                                 className="pointer-events-none"
@@ -1521,16 +1582,17 @@ export default function StepDiagram({
                 offset
               );
               const w = Math.max(66, edge.label.length * 6.6 + 16);
+              const eKey = `${stepKey}::${edge.id}`;
 
               return (
                 <g
-                  key={`lbl-${edge.id}`}
+                  key={`lbl-${eKey}`}
                   transform={`translate(${mx}, ${my - 13})`}
                 >
                   <g
                     ref={(el) => {
-                      if (el) edgeLabelRefs.current.set(edge.id, el);
-                      else edgeLabelRefs.current.delete(edge.id);
+                      if (el) edgeLabelRefs.current.set(eKey, el);
+                      else edgeLabelRefs.current.delete(eKey);
                     }}
                     opacity={0}
                   >
@@ -1561,41 +1623,41 @@ export default function StepDiagram({
             })}
           </g>
         </g>
-      </svg>
+    </svg>
 
-      {/* Quiet Node Inspector on Click */}
-      {selectedNode && (
-        <div className="clay-card absolute bottom-3 right-3 z-30 w-64 p-3.5 text-xs">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-[#5b21b6] font-bold">
-                {selectedNode.kind} · {selectedNode.status ?? "idle"}
-              </div>
-              <div className="font-bold text-sm text-[#1e1b2e] mt-0.5">
-                {selectedNode.label}
-              </div>
+    {/* Quiet Node Inspector on Click */}
+    {selectedNode && (
+      <div className="clay-card absolute bottom-3 right-3 z-30 w-64 p-3.5 text-xs">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-mono uppercase tracking-wider text-[#5b21b6] font-bold">
+              {selectedNode.kind} · {selectedNode.status ?? "idle"}
             </div>
-            <button
-              type="button"
-              onClick={() => setSelection(null)}
-              className="p-1 rounded-lg text-[#6a608a] hover:bg-[#ebe6f7] cursor-pointer"
-              title="Close inspector"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="font-bold text-sm text-[#1e1b2e] mt-0.5">
+              {selectedNode.label}
+            </div>
           </div>
-          {selectedNode.sublabel && (
-            <p className="text-[11px] font-mono text-[#4a4263] mt-1">
-              {selectedNode.sublabel}
-            </p>
-          )}
-          {selectedNode.badge && (
-            <span className="inline-block mt-2 clay-pill px-2.5 py-0.5 bg-[#ede9fe] text-[#5b21b6] text-[10px] font-mono font-bold">
-              {selectedNode.badge}
-            </span>
-          )}
+          <button
+            type="button"
+            onClick={() => setSelection(null)}
+            className="p-1 rounded-lg text-[#6a608a] hover:bg-[#ebe6f7] cursor-pointer"
+            title="Close inspector"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
-      )}
-    </div>
-  );
+        {selectedNode.sublabel && (
+          <p className="text-[11px] font-mono text-[#4a4263] mt-1">
+            {selectedNode.sublabel}
+          </p>
+        )}
+        {selectedNode.badge && (
+          <span className="inline-block mt-2 clay-pill px-2.5 py-0.5 bg-[#ede9fe] text-[#5b21b6] text-[10px] font-mono font-bold">
+            {selectedNode.badge}
+          </span>
+        )}
+      </div>
+    )}
+  </div>
+);
 }
